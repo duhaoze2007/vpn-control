@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}用户控制台 · VPN Control{% endblock %}
+{% block title %}{{ t('User portal · VPN Control', '用户控制台 · VPN Control') }}{% endblock %}
 {% block body %}
 <div class="wrap" style="max-width:980px;padding-top:9vh">
   <div class="brand" style="justify-content:center;margin-bottom:22px">
@@ -21,52 +21,53 @@
   <div class="login-grid">
     <div class="card">
       <div class="card-head">
-        <h2>登录</h2>
-        <span class="hint">已激活账号</span>
+        <h2>{{ t('Sign in', '登录') }}</h2>
+        <span class="hint">{{ t('Activated accounts', '已激活账号') }}</span>
       </div>
       <form method="post" action="{{ url_for('user_login') }}" class="grid-form" style="grid-template-columns:1fr">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>用户名
-          <input type="text" name="username" autocomplete="username" placeholder="用户名" required autofocus>
+        <label>{{ t('Username', '用户名') }}
+          <input type="text" name="username" autocomplete="username" placeholder="{{ t('Username', '用户名') }}" required autofocus>
         </label>
-        <label>密码
-          <input type="password" name="password" autocomplete="current-password" placeholder="密码" required>
+        <label>{{ t('Password', '密码') }}
+          <input type="password" name="password" autocomplete="current-password" placeholder="{{ t('Password', '密码') }}" required>
         </label>
         <div class="form-actions">
-          <button class="btn btn-primary" type="submit">登录</button>
+          <button class="btn btn-primary" type="submit">{{ t('Sign in', '登录') }}</button>
         </div>
       </form>
     </div>
 
     <div class="card">
       <div class="card-head">
-        <h2>首次激活</h2>
-        <span class="hint">用户名与激活码由管理员发放</span>
+        <h2>{{ t('First-time activation', '首次激活') }}</h2>
+        <span class="hint">{{ t('Username and activation code are issued by the administrator', '用户名与激活码由管理员发放') }}</span>
       </div>
       <form method="post" action="{{ url_for('user_activate') }}" class="grid-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>用户名
-          <input type="text" name="username" autocomplete="username" placeholder="管理员创建的用户名" required>
+        <label>{{ t('Username', '用户名') }}
+          <input type="text" name="username" autocomplete="username" placeholder="{{ t('Username created by the administrator', '管理员创建的用户名') }}" required>
         </label>
-        <label>激活码
-          <input type="text" name="code" autocomplete="off" maxlength="10" placeholder="10 位激活码" required>
+        <label>{{ t('Activation code', '激活码') }}
+          <input type="text" name="code" autocomplete="off" maxlength="10" placeholder="{{ t('10-character activation code', '10 位激活码') }}" required>
         </label>
-        <label class="span2">真实姓名
-          <input type="text" name="real_name" autocomplete="name" maxlength="40" placeholder="请输入真实姓名（用于账号识别）" required>
+        <label class="span2">{{ t('Real name', '真实姓名') }}
+          <input type="text" name="real_name" autocomplete="name" maxlength="40" placeholder="{{ t('Enter your real name (used to identify the account)', '请输入真实姓名（用于账号识别）') }}" required>
         </label>
-        <label>设置密码（至少 8 位）
+        <label>{{ t('Set password (at least 8 characters)', '设置密码（至少 8 位）') }}
           <input type="password" name="password" autocomplete="new-password" minlength="8" required>
         </label>
-        <label>确认密码
+        <label>{{ t('Confirm password', '确认密码') }}
           <input type="password" name="confirm_password" autocomplete="new-password" minlength="8" required>
         </label>
         <div class="form-actions span2">
-          <button class="btn btn-primary" type="submit">激活并进入</button>
+          <button class="btn btn-primary" type="submit">{{ t('Activate and continue', '激活并进入') }}</button>
         </div>
       </form>
     </div>
   </div>
 
-  <p class="hint" style="text-align:center;margin-top:18px">首次激活时由你本人设置密码并填写真实姓名，之后使用用户名 + 密码登录。</p>
+  <p class="hint" style="text-align:center;margin-top:18px">{{ t('During first-time activation you set your own password and enter your real name; afterwards sign in with your username and password.', '首次激活时由你本人设置密码并填写真实姓名，之后使用用户名 + 密码登录。') }}</p>
+  <p class="hint" style="text-align:center;margin-top:6px"><a href="?lang=en">English</a> · <a href="?lang=zh">中文</a></p>
 </div>
 {% endblock %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}登录 · VPN Control{% endblock %}
+{% block title %}{{ t('VPN Control · Sign in', '登录 · VPN Control') }}{% endblock %}
 {% block body %}
 <div class="wrap" style="max-width:460px;padding-top:11vh">
   <div class="card" style="padding:26px 24px">
@@ -21,12 +21,13 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="next" value="{{ next_url }}">
       <label style="margin-bottom:14px">
-        管理密码
-        <input type="password" name="password" placeholder="输入管理员密码" autocomplete="current-password" autofocus required>
+        {{ t('Admin password', '管理密码') }}
+        <input type="password" name="password" placeholder="{{ t('Enter admin password', '输入管理员密码') }}" autocomplete="current-password" autofocus required>
       </label>
-      <button class="btn btn-primary" type="submit" style="width:100%;padding:11px">进入管理台</button>
+      <button class="btn btn-primary" type="submit" style="width:100%;padding:11px">{{ t('Enter admin panel', '进入管理台') }}</button>
     </form>
-    <p class="hint" style="margin:16px 0 0">仅限授权访问 · 密码尝试有次数限制</p>
+    <p class="hint" style="margin:16px 0 0">{{ t('Authorized access only · Password attempts are rate-limited', '仅限授权访问 · 密码尝试有次数限制') }}</p>
+    <p class="hint" style="margin:10px 0 0"><a href="?lang=en">English</a> · <a href="?lang=zh">中文</a></p>
   </div>
 </div>
 {% endblock %}

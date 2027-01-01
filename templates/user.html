@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}设备与下载 · VPN Control{% endblock %}
+{% block title %}{{ t('Devices and downloads · VPN Control', '设备与下载 · VPN Control') }}{% endblock %}
 {% block body %}
 <div class="wrap">
   <header class="topbar">
@@ -12,14 +12,16 @@
     </div>
     <div class="top-actions">
       {% if user.billable %}
-      <span class="pill {{ 'off' if suspended else '' }}"><i></i>余额 {{ cfg.currency }}{{ balance_display }}</span>
+      <span class="pill {{ 'off' if suspended else '' }}"><i></i>{{ t('Balance', '余额') }} {{ cfg.currency }}{{ balance_display }}</span>
       {% else %}
-      <span class="pill"><i></i>余额 <span class="infinity" title="不计费，无限余额">∞</span></span>
+      <span class="pill"><i></i>{{ t('Balance', '余额') }} <span class="infinity" title="{{ t('Not billed; unlimited balance', '不计费，无限余额') }}">∞</span></span>
       {% endif %}
       <span class="pill on"><i></i>{{ user.real_name }}</span>
+      <a class="btn btn-ghost" href="?lang=en">EN</a>
+      <a class="btn btn-ghost" href="?lang=zh">中文</a>
       <form method="post" action="{{ url_for('user_logout') }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-ghost" type="submit">退出</button>
+        <button class="btn btn-ghost" type="submit">{{ t('Sign out', '退出') }}</button>
       </form>
     </div>
   </header>
@@ -34,18 +36,18 @@
 
   {% if account_disabled %}
   <div class="flashes">
-    <div class="flash error">您的账户已被停用，请联系管理员。</div>
+    <div class="flash error">{{ t('Your account has been disabled. Please contact the administrator.', '您的账户已被停用，请联系管理员。') }}</div>
   </div>
   {% elif suspended %}
   <div class="flashes">
-    <div class="flash error">余额不足，访问已受限。请先联系管理员充值；充值后会自动恢复。</div>
+    <div class="flash error">{{ t('Insufficient balance. Access is restricted. Please contact the administrator to top up; access resumes after payment.', '余额不足，访问已受限。请先联系管理员充值；充值后会自动恢复。') }}</div>
   </div>
   {% endif %}
 
   <section class="card">
     <div class="card-head">
-      <h2>我的设备</h2>
-      <span class="hint">Endpoint <code class="mono">{{ cfg.endpoint }}:{{ cfg.port }}</code> · 配置仅绑定到你的账号</span>
+      <h2>{{ t('My devices', '我的设备') }}</h2>
+      <span class="hint">Endpoint <code class="mono">{{ cfg.endpoint }}:{{ cfg.port }}</code> · {{ t('Configs are bound to your account only', '配置仅绑定到你的账号') }}</span>
     </div>
     {% if devices %}
     <div class="dev-grid">
@@ -54,26 +56,26 @@
         <div class="dl-head">
           <span class="dl-os mono">{{ d.name }}</span>
           {% if d.disabled %}
-            <span class="badge warn"><i></i>设备停用</span>
+            <span class="badge warn"><i></i>{{ t('Device disabled', '设备停用') }}</span>
           {% elif d.online %}
-            <span class="badge on"><i></i>在线</span>
+            <span class="badge on"><i></i>{{ t('Online', '在线') }}</span>
           {% elif d.handshake %}
-            <span class="badge"><i></i>离线</span>
+            <span class="badge"><i></i>{{ t('Offline', '离线') }}</span>
           {% else %}
-            <span class="badge never"><i></i>未连接</span>
+            <span class="badge never"><i></i>{{ t('Never connected', '未连接') }}</span>
           {% endif %}
         </div>
-        <div class="hint">内网地址 {{ d.address }} · ↓ {{ d.rx|bytes }} / ↑ {{ d.tx|bytes }}</div>
+        <div class="hint">{{ t('Tunnel address', '内网地址') }} {{ d.address }} · ↓ {{ d.rx|bytes }} / ↑ {{ d.tx|bytes }}</div>
         <div class="qr-wrap" oncontextmenu="return false" ondragstart="return false" onselectstart="return false">
-          <img class="qr" src="{{ d.qr_data }}" alt="{{ d.name }} 的 WireGuard 配置二维码" draggable="false">
+          <img class="qr" src="{{ d.qr_data }}" alt="{{ t('WireGuard configuration QR code for', 'WireGuard 配置二维码：') }} {{ d.name }}" draggable="false">
         </div>
-        <a class="btn btn-sm" href="{{ url_for('user_device_config', name=d.name) }}">下载配置 {{ d.name }}.conf</a>
+        <a class="btn btn-sm" href="{{ url_for('user_device_config', name=d.name) }}">{{ t('Download config', '下载配置') }} {{ d.name }}.conf</a>
       </div>
       {% endfor %}
     </div>
-    <p class="hint" style="margin:12px 0 0">手机用 WireGuard App 扫描对应设备的二维码即可导入；二维码仅用于本页扫码，禁止拖拽或保存。二维码包含私钥，不要发给别人。</p>
+    <p class="hint" style="margin:12px 0 0">{{ t('Scan the device QR code with the WireGuard app to import. The QR code is for this page only; dragging and saving are disabled. It contains a private key — do not share it.', '手机用 WireGuard App 扫描对应设备的二维码即可导入；二维码仅用于本页扫码，禁止拖拽或保存。二维码包含私钥，不要发给别人。') }}</p>
     {% else %}
-      <div class="empty">管理员还没有给你的账号分配设备；分配后这里会显示配置二维码。</div>
+      <div class="empty">{{ t('The administrator has not assigned any devices to your account yet; QR codes will appear here after assignment.', '管理员还没有给你的账号分配设备；分配后这里会显示配置二维码。') }}</div>
     {% endif %}
   </section>
 
@@ -81,22 +83,22 @@
 
   <section class="card" id="account">
     <div class="card-head">
-      <h2>账号</h2>
-      <span class="hint">真名：{{ user.real_name }} · 用户名：{{ user.username }} · 余额：{% if user.billable %}{{ cfg.currency }}{{ balance_display }}{% else %}<span class="infinity">∞</span>{% endif %}</span>
+      <h2>{{ t('Account', '账号') }}</h2>
+      <span class="hint">{{ t('Real name', '真名') }}: {{ user.real_name }} · {{ t('Username', '用户名') }}: {{ user.username }} · {{ t('Balance', '余额') }}: {% if user.billable %}{{ cfg.currency }}{{ balance_display }}{% else %}<span class="infinity">∞</span>{% endif %}</span>
     </div>
     <form method="post" action="{{ url_for('user_change_password') }}" class="grid-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>当前密码
+      <label>{{ t('Current password', '当前密码') }}
         <input type="password" name="old_password" autocomplete="current-password" required>
       </label>
-      <label>新密码（至少 8 位）
+      <label>{{ t('New password (at least 8 characters)', '新密码（至少 8 位）') }}
         <input type="password" name="new_password" autocomplete="new-password" minlength="8" required>
       </label>
-      <label>确认新密码
+      <label>{{ t('Confirm new password', '确认新密码') }}
         <input type="password" name="confirm_password" autocomplete="new-password" minlength="8" required>
       </label>
       <div class="form-actions">
-        <button class="btn" type="submit">修改密码</button>
+        <button class="btn" type="submit">{{ t('Change password', '修改密码') }}</button>
       </div>
     </form>
   </section>

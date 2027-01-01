@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}VPN Control · 管理台{% endblock %}
+{% block title %}{{ t('VPN Control · Admin', 'VPN Control · 管理台') }}{% endblock %}
 {% block body %}
 <div class="wrap">
   <header class="topbar">
@@ -11,11 +11,13 @@
       </div>
     </div>
     <div class="top-actions">
-      <span class="pill {{ 'on' if runtime.up else 'off' }}"><i></i>{{ 'WG 在线' if runtime.up else 'WG 离线' }}</span>
-      <a class="btn btn-ghost" href="{{ url_for('index') }}">刷新</a>
+      <span class="pill {{ 'on' if runtime.up else 'off' }}"><i></i>{{ t('WG online', 'WG 在线') if runtime.up else t('WG offline', 'WG 离线') }}</span>
+      <a class="btn btn-ghost" href="{{ url_for('index') }}">{{ t('Refresh', '刷新') }}</a>
+      <a class="btn btn-ghost" href="?lang=en">EN</a>
+      <a class="btn btn-ghost" href="?lang=zh">中文</a>
       <form method="post" action="{{ url_for('logout') }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-ghost" type="submit">退出</button>
+        <button class="btn btn-ghost" type="submit">{{ t('Sign out', '退出') }}</button>
       </form>
     </div>
   </header>
@@ -30,37 +32,37 @@
 
   <section class="stats">
     <div class="card stat">
-      <span class="stat-label">服务状态</span>
-      <span class="stat-value {{ 'ok-text' if runtime.up else 'bad-text' }}">{{ '运行中' if runtime.up else '已停止' }}</span>
+      <span class="stat-label">{{ t('Service status', '服务状态') }}</span>
+      <span class="stat-value {{ 'ok-text' if runtime.up else 'bad-text' }}">{{ t('Running', '运行中') if runtime.up else t('Stopped', '已停止') }}</span>
       <span class="stat-sub">wg-quick@wg0</span>
     </div>
     <div class="card stat">
-      <span class="stat-label">监听端口</span>
+      <span class="stat-label">{{ t('Listen port', '监听端口') }}</span>
       <span class="stat-value mono">{{ cfg.port }}</span>
       <span class="stat-sub">UDP · {{ cfg.endpoint }}</span>
     </div>
     <div class="card stat">
-      <span class="stat-label">客户端</span>
+      <span class="stat-label">{{ t('Clients', '客户端') }}</span>
       <span class="stat-value">{{ rows|length }}</span>
-      <span class="stat-sub">已配置设备</span>
+      <span class="stat-sub">{{ t('Configured devices', '已配置设备') }}</span>
     </div>
     <div class="card stat">
-      <span class="stat-label">在线</span>
+      <span class="stat-label">{{ t('Online', '在线') }}</span>
       <span class="stat-value {{ 'ok-text' if online else '' }}">{{ online }}</span>
-      <span class="stat-sub">最近 3 分钟有握手</span>
+      <span class="stat-sub">{{ t('Handshake within 3 minutes', '最近 3 分钟有握手') }}</span>
     </div>
   </section>
 
   <section class="card">
     <div class="card-head">
-      <h2>客户端</h2>
+      <h2>{{ t('Clients', '客户端') }}</h2>
       <span class="hint">Endpoint <code class="mono">{{ cfg.endpoint }}:{{ cfg.port }}</code></span>
     </div>
 
     <form method="post" action="{{ url_for('add_client_route') }}" class="add-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="name" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" placeholder="新设备名称，如 phone / laptop" autocomplete="off" required>
-      <button class="btn btn-primary" type="submit">+ 新建客户端</button>
+      <input type="text" name="name" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" placeholder="{{ t('New device name, e.g. phone / laptop', '新设备名称，如 phone / laptop') }}" autocomplete="off" required>
+      <button class="btn btn-primary" type="submit">+ {{ t('New client', '新建客户端') }}</button>
     </form>
 
     {% if rows %}
@@ -68,13 +70,13 @@
       <table>
         <thead>
           <tr>
-            <th>设备</th>
-            <th>内网地址</th>
-            <th>状态</th>
-            <th>最近握手</th>
-            <th>流量</th>
-            <th>所属用户</th>
-            <th>操作</th>
+            <th>{{ t('Device', '设备') }}</th>
+            <th>{{ t('Tunnel address', '内网地址') }}</th>
+            <th>{{ t('Status', '状态') }}</th>
+            <th>{{ t('Last handshake', '最近握手') }}</th>
+            <th>{{ t('Traffic', '流量') }}</th>
+            <th>{{ t('Owner', '所属用户') }}</th>
+            <th>{{ t('Actions', '操作') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -84,47 +86,47 @@
             <td><span class="addr mono">{{ row.address }}/32</span></td>
             <td>
               {% if row.disabled %}
-                <span class="badge warn"><i></i>设备停用</span>
+                <span class="badge warn"><i></i>{{ t('Device disabled', '设备停用') }}</span>
               {% elif row.online %}
-                <span class="badge on"><i></i>在线</span>
+                <span class="badge on"><i></i>{{ t('Online', '在线') }}</span>
               {% elif row.handshake %}
-                <span class="badge"><i></i>离线</span>
+                <span class="badge"><i></i>{{ t('Offline', '离线') }}</span>
               {% else %}
-                <span class="badge never"><i></i>未连接</span>
+                <span class="badge never"><i></i>{{ t('Never connected', '未连接') }}</span>
               {% endif %}
             </td>
             <td>
               {% if row.handshake %}
                 <span class="ts" data-ts="{{ row.handshake }}"></span>
               {% else %}
-                <span class="hint">从未</span>
+                <span class="hint">{{ t('Never', '从未') }}</span>
               {% endif %}
             </td>
             <td class="hint" style="white-space:nowrap">↓ {{ row.rx|bytes }} · ↑ {{ row.tx|bytes }}</td>
             <td>
               <form method="post" action="{{ url_for('set_client_owner_route', name=row.name) }}" class="owner-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <select name="owner" aria-label="设备所属用户">
-                  <option value="">未分配</option>
+                <select name="owner" aria-label="{{ t('Client owner', '设备所属用户') }}">
+                  <option value="">{{ t('Unassigned', '未分配') }}</option>
                   {% for uname in user_names %}
                   <option value="{{ uname }}" {{ 'selected' if row.owner == uname else '' }}>{{ uname }}</option>
                   {% endfor %}
                 </select>
-                <button class="btn btn-sm" type="submit">关联</button>
+                <button class="btn btn-sm" type="submit">{{ t('Assign', '关联') }}</button>
               </form>
             </td>
             <td>
               <div class="actions">
-                <a class="btn btn-sm" href="{{ url_for('client_config', name=row.name) }}">下载配置</a>
-                <button class="btn btn-sm" type="button" onclick="openQr('{{ row.name }}')">二维码</button>
+                <a class="btn btn-sm" href="{{ url_for('client_config', name=row.name) }}">{{ t('Download config', '下载配置') }}</a>
+                <button class="btn btn-sm" type="button" onclick="openQr('{{ row.name }}')">{{ t('QR code', '二维码') }}</button>
                 <form method="post" action="{{ url_for('set_client_disabled_route', name=row.name) }}" class="inline">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="disabled" value="{{ '0' if row.disabled else '1' }}">
-                  <button class="btn btn-sm {{ '' if row.disabled else 'btn-danger' }}" type="submit">{{ '启用设备' if row.disabled else '停用设备' }}</button>
+                  <button class="btn btn-sm {{ '' if row.disabled else 'btn-danger' }}" type="submit">{{ t('Enable device', '启用设备') if row.disabled else t('Disable device', '停用设备') }}</button>
                 </form>
-                <form method="post" action="{{ url_for('delete_client_route', name=row.name) }}" class="inline" onsubmit="return confirm('删除客户端 {{ row.name }}？已下发的配置将立即失效。')">
+                <form method="post" action="{{ url_for('delete_client_route', name=row.name) }}" class="inline" onsubmit="return confirm('{{ t('Delete client', '删除客户端') }} {{ row.name }}{{ t('? Its issued config will stop working immediately.', '？已下发的配置将立即失效。') }}')">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button class="btn btn-sm btn-danger" type="submit">删除</button>
+                  <button class="btn btn-sm btn-danger" type="submit">{{ t('Delete', '删除') }}</button>
                 </form>
               </div>
             </td>
@@ -134,21 +136,21 @@
       </table>
     </div>
     {% else %}
-      <div class="empty">还没有客户端。在上面的输入框里起个名字，新建一个就能下载配置或扫码。</div>
+      <div class="empty">{{ t('No clients yet. Give the device a name above; you can then download its config or show a QR code.', '还没有客户端。在上面的输入框里起个名字，新建一个就能下载配置或扫码。') }}</div>
     {% endif %}
   </section>
 
   <section class="card" id="users">
     <div class="card-head">
-      <h2>用户管理</h2>
-      <span class="hint">用户入口 <code class="mono">https://{{ cfg.endpoint }}/user</code> · 密码和真名由用户首次激活时自行填写</span>
+      <h2>{{ t('User management', '用户管理') }}</h2>
+      <span class="hint">{{ t('User portal', '用户入口') }} <code class="mono">https://{{ cfg.endpoint }}/user</code> · {{ t('Passwords and real names are set by users during first activation', '密码和真名由用户首次激活时自行填写') }}</span>
     </div>
 
     <form method="post" action="{{ url_for('create_user_route') }}" class="add-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="username" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" placeholder="用户名（小写字母/数字/_/-）" autocomplete="off" required>
-      <label class="check"><input type="checkbox" name="billable" value="1" checked> 对此用户计费</label>
-      <button class="btn btn-primary" type="submit">+ 创建用户</button>
+      <input type="text" name="username" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" placeholder="{{ t('Username (lowercase letters / digits / _ / -)', '用户名（小写字母/数字/_/-）') }}" autocomplete="off" required>
+      <label class="check"><input type="checkbox" name="billable" value="1" checked> {{ t('Bill this user', '对此用户计费') }}</label>
+      <button class="btn btn-primary" type="submit">+ {{ t('Create user', '创建用户') }}</button>
     </form>
 
     {% if user_rows %}
@@ -156,15 +158,15 @@
       <table class="user-table">
         <thead>
           <tr>
-            <th>用户名</th>
-            <th>真名</th>
-            <th>状态</th>
-            <th>计费</th>
-            <th>设备</th>
-            <th>已用流量</th>
-            <th>应付</th>
-            <th>余额</th>
-            <th>操作</th>
+            <th>{{ t('Username', '用户名') }}</th>
+            <th>{{ t('Real name', '真名') }}</th>
+            <th>{{ t('Status', '状态') }}</th>
+            <th>{{ t('Billing', '计费') }}</th>
+            <th>{{ t('Devices', '设备') }}</th>
+            <th>{{ t('Used traffic', '已用流量') }}</th>
+            <th>{{ t('Amount due', '应付') }}</th>
+            <th>{{ t('Balance', '余额') }}</th>
+            <th>{{ t('Actions', '操作') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -172,31 +174,31 @@
           <tr>
             <td class="name-cell mono">{{ u.username }}</td>
             <td>
-              {% if u.real_name %}{{ u.real_name }}{% else %}<span class="hint">未填写</span>{% endif %}
+              {% if u.real_name %}{{ u.real_name }}{% else %}<span class="hint">{{ t('Not set', '未填写') }}</span>{% endif %}
             </td>
             <td>
               {% if u.activated %}
-                <span class="badge on"><i></i>已激活</span>
+                <span class="badge on"><i></i>{{ t('Activated', '已激活') }}</span>
               {% else %}
-                <span class="badge never"><i></i>未激活</span>
-                <div class="hint" style="margin-top:5px">激活码 <code class="code">{{ u.activation_code }}</code></div>
+                <span class="badge never"><i></i>{{ t('Not activated', '未激活') }}</span>
+                <div class="hint" style="margin-top:5px">{{ t('Activation code', '激活码') }} <code class="code">{{ u.activation_code }}</code></div>
               {% endif %}
-              {% if u.disabled %}<span class="badge warn"><i></i>账号停用</span>{% endif %}
-              {% if u.suspended %}<span class="badge warn"><i></i>余额受限</span>{% endif %}
+              {% if u.disabled %}<span class="badge warn"><i></i>{{ t('Account disabled', '账号停用') }}</span>{% endif %}
+              {% if u.suspended %}<span class="badge warn"><i></i>{{ t('Balance restricted', '余额受限') }}</span>{% endif %}
             </td>
             <td>
-              <span class="badge {{ 'on' if u.billable else '' }}">{{ '计费' if u.billable else '不计费' }}</span>
+              <span class="badge {{ 'on' if u.billable else '' }}">{{ t('Billed', '计费') if u.billable else t('Not billed', '不计费') }}</span>
               <form method="post" action="{{ url_for('user_billing_route', name=u.username) }}" class="inline" style="margin-left:4px">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="billable" value="{{ '0' if u.billable else '1' }}">
-                <button class="btn btn-sm" type="submit">{{ '关闭计费' if u.billable else '开启计费' }}</button>
+                <button class="btn btn-sm" type="submit">{{ t('Disable billing', '关闭计费') if u.billable else t('Enable billing', '开启计费') }}</button>
               </form>
             </td>
             <td>
               {% for d in u.devices %}
                 <span class="badge mono">{{ d.name }}</span>
               {% else %}
-                <span class="hint">无</span>
+                <span class="hint">{{ t('None', '无') }}</span>
               {% endfor %}
             </td>
             <td class="hint" style="white-space:nowrap">{{ u.billing.mb }} MB</td>
@@ -204,10 +206,10 @@
               {{ cfg.currency }}{{ u.billing.charge }}
               {% if u.billing.rows %}
               <details class="bill-details">
-                <summary>明细</summary>
+                <summary>{{ t('Details', '明细') }}</summary>
                 {% for r in u.billing.rows %}
                   <div class="bill-line">
-                    <span class="ts" data-ts="{{ r.start }}"></span> 起：{{ r.mb }} MB × {{ cfg.currency }}{{ r.price }}/100MB = {{ cfg.currency }}{{ r.charge }}
+                    <span class="ts" data-ts="{{ r.start }}"></span> {{ t('from', '起：') }} {{ r.mb }} MB × {{ cfg.currency }}{{ r.price }}/100MB = {{ cfg.currency }}{{ r.charge }}
                   </div>
                 {% endfor %}
               </details>
@@ -218,15 +220,15 @@
               <div class="balance">{{ cfg.currency }}{{ u.balance_display }}</div>
               <form method="post" action="{{ url_for('user_topup_route', name=u.username) }}" class="topup-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="text" name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" maxlength="10" placeholder="金额" autocomplete="off" aria-label="增加余额金额" required>
-                <button class="btn btn-sm" type="submit">加余额</button>
+                <input type="text" name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" maxlength="10" placeholder="{{ t('Amount', '金额') }}" autocomplete="off" aria-label="{{ t('Top-up amount', '增加余额金额') }}" required>
+                <button class="btn btn-sm" type="submit">{{ t('Add balance', '加余额') }}</button>
               </form>
               {% else %}
-              <div class="balance"><span class="infinity" title="不计费，无限余额">∞</span></div>
+              <div class="balance"><span class="infinity" title="{{ t('Not billed; unlimited balance', '不计费，无限余额') }}">∞</span></div>
               {% endif %}
               {% if u.balance_log %}
               <details class="bill-details">
-                <summary>充值记录</summary>
+                <summary>{{ t('Top-up history', '充值记录') }}</summary>
                 {% for item in u.balance_log[-5:]|reverse %}
                   <div class="bill-line"><span class="ts" data-ts="{{ item.ts }}"></span> +{{ cfg.currency }}{{ item.amount }}</div>
                 {% endfor %}
@@ -238,15 +240,15 @@
                 <form method="post" action="{{ url_for('user_disabled_route', name=u.username) }}" class="inline">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="disabled" value="{{ '0' if u.disabled else '1' }}">
-                  <button class="btn btn-sm {{ '' if u.disabled else 'btn-danger' }}" type="submit">{{ '启用账号' if u.disabled else '停用账号' }}</button>
+                  <button class="btn btn-sm {{ '' if u.disabled else 'btn-danger' }}" type="submit">{{ t('Enable account', '启用账号') if u.disabled else t('Disable account', '停用账号') }}</button>
                 </form>
-                <form method="post" action="{{ url_for('user_reset_route', name=u.username) }}" class="inline" onsubmit="return confirm('重置用户 {{ u.username }}？原密码清空，需用户用新激活码重新设置密码和真名。')">
+                <form method="post" action="{{ url_for('user_reset_route', name=u.username) }}" class="inline" onsubmit="return confirm('{{ t('Reset user', '重置用户') }} {{ u.username }}{{ t('? This clears the password; the user must set a new password and real name with a new activation code.', '？原密码清空，需用户用新激活码重新设置密码和真名。') }}')">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button class="btn btn-sm" type="submit">重置激活</button>
+                  <button class="btn btn-sm" type="submit">{{ t('Reset activation', '重置激活') }}</button>
                 </form>
-                <form method="post" action="{{ url_for('user_delete_route', name=u.username) }}" class="inline" onsubmit="return confirm('删除用户 {{ u.username }}？名下设备将取消关联，计费记录一并删除。')">
+                <form method="post" action="{{ url_for('user_delete_route', name=u.username) }}" class="inline" onsubmit="return confirm('{{ t('Delete user', '删除用户') }} {{ u.username }}{{ t('? Devices will be unassigned and billing records will be deleted.', '？名下设备将取消关联，计费记录一并删除。') }}')">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button class="btn btn-sm btn-danger" type="submit">删除</button>
+                  <button class="btn btn-sm btn-danger" type="submit">{{ t('Delete', '删除') }}</button>
                 </form>
               </div>
             </td>
@@ -256,37 +258,37 @@
       </table>
     </div>
     {% else %}
-      <div class="empty">还没有用户。先创建一个用户名，把激活码交给用户；再把设备关联到该用户名。</div>
+      <div class="empty">{{ t('No users yet. Create a username, give the activation code to the user, and assign devices to that username.', '还没有用户。先创建一个用户名，把激活码交给用户；再把设备关联到该用户名。') }}</div>
     {% endif %}
   </section>
 
   <section class="card" id="billing">
     <div class="card-head">
-      <h2>计费</h2>
-      <span class="hint">流量 = 上下行合计 · 单位 100 MB（1024 进制）· 金额单位 {{ cfg.currency }}</span>
+      <h2>{{ t('Billing', '计费') }}</h2>
+      <span class="hint">{{ t('Traffic = upload + download · Unit: 100 MB (1024-based) · Currency:', '流量 = 上下行合计 · 单位 100 MB（1024 进制）· 金额单位') }} {{ cfg.currency }}</span>
     </div>
     <form method="post" action="{{ url_for('update_price_route') }}" class="add-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="price" value="{{ current_price }}" pattern="[0-9]+(\.[0-9]{1,2})?" inputmode="decimal" maxlength="12" aria-label="价格（元 / 100 MB）" required style="max-width:170px">
-      <button class="btn btn-primary" type="submit">更新价格（当前 {{ cfg.currency }}{{ current_price }} / 100 MB）</button>
+      <input type="text" name="price" value="{{ current_price }}" pattern="[0-9]+(\.[0-9]{1,2})?" inputmode="decimal" maxlength="12" aria-label="{{ t('Price', '价格') }} ({{ cfg.currency }} / 100 MB)" required style="max-width:170px">
+      <button class="btn btn-primary" type="submit">{{ t('Update price', '更新价格') }} ({{ t('current', '当前') }} {{ cfg.currency }}{{ current_price }} / 100 MB)</button>
     </form>
-    <p class="hint" style="margin:-4px 0 14px">改价前先结算当前流量：更新前的流量按旧价，更新后的流量按新价；历史周期保留原价。关闭某用户计费后只停止累计新流量，已产生的记录保留。余额按实际用量实时扣减（内部精度 {{ cfg.currency }}0.000001）。</p>
+    <p class="hint" style="margin:-4px 0 14px">{{ t('The current period is settled before a price change: earlier traffic uses the old price and later traffic uses the new price; historical periods keep their original price. Disabling billing for a user only stops new usage from being recorded; existing records remain. Balances are deducted from actual usage (internal precision', '改价前先结算当前流量：更新前的流量按旧价，更新后的流量按新价；历史周期保留原价。关闭某用户计费后只停止累计新流量，已产生的记录保留。余额按实际用量实时扣减（内部精度') }} {{ cfg.currency }}0.000001).</p>
     <form method="post" action="{{ url_for('auto_disconnect_route') }}" class="add-form" style="align-items:center;margin-top:2px">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="enabled" value="{{ '0' if auto_disconnect else '1' }}">
-      <span class="badge {{ 'on' if auto_disconnect else '' }}">{{ '自动断开：已开启' if auto_disconnect else '自动断开：已关闭' }}</span>
-      <button class="btn btn-sm {{ 'btn-danger' if auto_disconnect else '' }}" type="submit">{{ '关闭自动断开' if auto_disconnect else '开启自动断开' }}</button>
-      <span class="hint">开启后，计费中且余额 ≤ 0 的用户保留 WG 连接，但除门户页外全部断网，打开网页会提示充值；充值或关闭开关后自动恢复。停用的设备/账号也会显示停用提示页，无需重新下发配置。</span>
+      <span class="badge {{ 'on' if auto_disconnect else '' }}">{{ t('Auto-restrict: on', '自动断开：已开启') if auto_disconnect else t('Auto-restrict: off', '自动断开：已关闭') }}</span>
+      <button class="btn btn-sm {{ 'btn-danger' if auto_disconnect else '' }}" type="submit">{{ t('Disable auto-restrict', '关闭自动断开') if auto_disconnect else t('Enable auto-restrict', '开启自动断开') }}</button>
+      <span class="hint">{{ t('When enabled, billed users with balance ≤ 0 keep their WireGuard tunnel but all traffic except the notice portal is blocked; opening a web page shows a top-up notice. Access resumes after a top-up or after the switch is turned off. Disabled devices/accounts also show the notice page without reissuing configs.', '开启后，计费中且余额 ≤ 0 的用户保留 WG 连接，但除门户页外全部断网，打开网页会提示充值；充值或关闭开关后自动恢复。停用的设备/账号也会显示停用提示页，无需重新下发配置。') }}</span>
     </form>
     <div class="table-wrap">
       <table style="min-width:620px">
         <thead>
           <tr>
-            <th>开始</th>
-            <th>结束</th>
-            <th>单价</th>
-            <th>本周期计费用量</th>
-            <th>本周期计费合计</th>
+            <th>{{ t('Start', '开始') }}</th>
+            <th>{{ t('End', '结束') }}</th>
+            <th>{{ t('Unit price', '单价') }}</th>
+            <th>{{ t('Billed usage this period', '本周期计费用量') }}</th>
+            <th>{{ t('Total this period', '本周期计费合计') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -295,7 +297,7 @@
             <td><span class="ts" data-ts="{{ p.start }}"></span></td>
             <td>
               {% if p.end %}<span class="ts" data-ts="{{ p.end }}"></span>
-              {% else %}<span class="badge on"><i></i>当前</span>{% endif %}
+              {% else %}<span class="badge on"><i></i>{{ t('Current', '当前') }}</span>{% endif %}
             </td>
             <td>{{ cfg.currency }}{{ p.price }} / 100MB</td>
             <td>{{ p.mb }} MB</td>
@@ -309,75 +311,75 @@
 
   <section class="card" id="settings">
     <div class="card-head">
-      <h2>全局设置</h2>
-      <span class="hint">修改后，已有设备需要重新导出并导入配置才生效</span>
+      <h2>{{ t('Global settings', '全局设置') }}</h2>
+      <span class="hint">{{ t('Endpoint/DNS/AllowedIPs changes need re-exporting and re-importing device configs; the currency symbol applies immediately', 'Endpoint/DNS/AllowedIPs 变更后需重新导出并导入设备配置；计费货币符号立即生效') }}</span>
     </div>
     <form method="post" action="{{ url_for('update_settings') }}" class="grid-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>Endpoint 主机名或 IP
+      <label>{{ t('Endpoint hostname or IP', 'Endpoint 主机名或 IP') }}
         <input type="text" name="endpoint" value="{{ cfg.endpoint }}" required maxlength="253">
       </label>
-      <label>DNS（逗号分隔，可留空）
+      <label>{{ t('DNS (comma-separated, optional)', 'DNS（逗号分隔，可留空）') }}
         <input type="text" name="dns" value="{{ cfg.dns }}" placeholder="1.1.1.1, 8.8.8.8">
       </label>
-      <label class="span2">AllowedIPs（逗号分隔）
+      <label class="span2">{{ t('AllowedIPs (comma-separated)', 'AllowedIPs（逗号分隔）') }}
         <input type="text" name="allowed_ips" value="{{ cfg.allowed_ips }}" required placeholder="0.0.0.0/0, ::/0">
       </label>
-      <label class="span2">计费货币符号（如 ¥ / $ / € / RM）
+      <label class="span2">{{ t('Billing currency symbol (e.g. ¥ / $ / € / RM)', '计费货币符号（如 ¥ / $ / € / RM）') }}
         <input type="text" name="currency" value="{{ cfg.currency }}" required maxlength="8" placeholder="¥">
       </label>
       <div class="form-actions span2">
-        <button class="btn btn-primary" type="submit">保存设置</button>
-        <span class="hint">监听端口固定为 UDP {{ cfg.port }}，由服务器防火墙放行；默认全局流量走 VPN。</span>
+        <button class="btn btn-primary" type="submit">{{ t('Save settings', '保存设置') }}</button>
+        <span class="hint">{{ t('The listen port is fixed at UDP', '监听端口固定为 UDP') }} {{ cfg.port }}, {{ t('opened on the server firewall; all traffic goes through the VPN by default.', '由服务器防火墙放行；默认全局流量走 VPN。') }}</span>
       </div>
     </form>
   </section>
 
   <section class="card" id="security">
     <div class="card-head">
-      <h2>管理员密码</h2>
-      <span class="hint">修改后当前会话保持登录</span>
+      <h2>{{ t('Admin password', '管理员密码') }}</h2>
+      <span class="hint">{{ t('Your current session stays signed in after changing it', '修改后当前会话保持登录') }}</span>
     </div>
     <form method="post" action="{{ url_for('change_password') }}" class="grid-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>当前密码
+      <label>{{ t('Current password', '当前密码') }}
         <input type="password" name="old_password" autocomplete="current-password" required>
       </label>
-      <label>新密码（至少 8 位）
+      <label>{{ t('New password (at least 8 characters)', '新密码（至少 8 位）') }}
         <input type="password" name="new_password" autocomplete="new-password" minlength="8" required>
       </label>
-      <label>确认新密码
+      <label>{{ t('Confirm new password', '确认新密码') }}
         <input type="password" name="confirm_password" autocomplete="new-password" minlength="8" required>
       </label>
       <div class="form-actions">
-        <button class="btn" type="submit">修改密码</button>
+        <button class="btn" type="submit">{{ t('Change password', '修改密码') }}</button>
       </div>
     </form>
   </section>
 
   <section class="card" id="service">
     <div class="card-head">
-      <h2>服务维护</h2>
-      <span class="hint">服务地址：{{ cfg.endpoint }} · UDP {{ cfg.port }}</span>
+      <h2>{{ t('Service maintenance', '服务维护') }}</h2>
+      <span class="hint">{{ t('Service address', '服务地址') }}: {{ cfg.endpoint }} · UDP {{ cfg.port }}</span>
     </div>
-    <form method="post" action="{{ url_for('restart_service') }}" onsubmit="return confirm('重启 WireGuard？现有连接会短暂中断。')">
+    <form method="post" action="{{ url_for('restart_service') }}" onsubmit="return confirm('{{ t('Restart WireGuard? Existing connections will briefly drop.', '重启 WireGuard？现有连接会短暂中断。') }}')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="btn btn-danger" type="submit">重启 WireGuard</button>
+      <button class="btn btn-danger" type="submit">{{ t('Restart WireGuard', '重启 WireGuard') }}</button>
     </form>
   </section>
 
-  <div class="footer">VPN CONTROL · WIREGUARD · 仅限授权访问</div>
+  <div class="footer">VPN CONTROL · WIREGUARD · {{ t('AUTHORIZED ACCESS ONLY', '仅限授权访问') }}</div>
 </div>
 
 <div class="modal" id="qr-modal" onclick="if(event.target===this)closeQr()">
   <div class="modal-box">
     <h3 id="qr-title"></h3>
-    <p>用 WireGuard 客户端扫码导入（iOS / Android）</p>
-    <img id="qr-img" alt="WireGuard 配置二维码">
+    <p>{{ t('Scan with the WireGuard client to import (iOS / Android)', '用 WireGuard 客户端扫码导入（iOS / Android）') }}</p>
+    <img id="qr-img" alt="{{ t('WireGuard configuration QR code', 'WireGuard 配置二维码') }}">
     <div class="modal-actions">
-      <a class="modal-btn primary" id="qr-conf" href="#">下载 .conf</a>
-      <a class="modal-btn" id="qr-download" href="#">下载二维码</a>
-      <button class="modal-btn" type="button" onclick="closeQr()">关闭</button>
+      <a class="modal-btn primary" id="qr-conf" href="#">{{ t('Download .conf', '下载 .conf') }}</a>
+      <a class="modal-btn" id="qr-download" href="#">{{ t('Download QR code', '下载二维码') }}</a>
+      <button class="modal-btn" type="button" onclick="closeQr()">{{ t('Close', '关闭') }}</button>
     </div>
   </div>
 </div>

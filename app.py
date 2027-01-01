@@ -30,6 +30,7 @@ from flask import (
     Response,
     abort,
     flash,
+    has_request_context,
     redirect,
     render_template,
     request,
@@ -78,42 +79,48 @@ DOWNLOADS = [
         "file": "wireguard-installer.exe",
         "platform": "Windows",
         "title": "官方安装器",
-        "note": "10 / 11 / Server，自动匹配架构并校验",
+        "note_en": "10 / 11 / Server; selects and verifies the right architecture automatically",
+        "note_zh": "10 / 11 / Server，自动匹配架构并校验",
     },
     {
         "slug": "windows-amd64",
         "file": "wireguard-amd64-1.1.1.msi",
         "platform": "Windows x64",
         "title": "MSI 安装包",
-        "note": "版本 1.1.1",
+        "note_en": "Version 1.1.1",
+        "note_zh": "版本 1.1.1",
     },
     {
         "slug": "windows-arm64",
         "file": "wireguard-arm64-1.1.1.msi",
         "platform": "Windows ARM64",
         "title": "MSI 安装包",
-        "note": "版本 1.1.1",
+        "note_en": "Version 1.1.1",
+        "note_zh": "版本 1.1.1",
     },
     {
         "slug": "windows-x86",
         "file": "wireguard-x86-1.1.1.msi",
         "platform": "Windows x86",
         "title": "MSI 安装包",
-        "note": "版本 1.1.1",
+        "note_en": "Version 1.1.1",
+        "note_zh": "版本 1.1.1",
     },
     {
         "slug": "android-apk",
         "file": "com.wireguard.android-1.0.20260315.apk",
         "platform": "Android",
         "title": "官方 APK",
-        "note": "版本 1.0.20260315，签名已校验",
+        "note_en": "Version 1.0.20260315; signature verified",
+        "note_zh": "版本 1.0.20260315，签名已校验",
     },
     {
         "slug": "checksums",
         "file": "SHA256SUMS",
         "platform": "校验值",
         "title": "SHA256SUMS",
-        "note": "全部安装包的 SHA-256",
+        "note_en": "SHA-256 checksums for all packages",
+        "note_zh": "全部安装包的 SHA-256",
     },
 ]
 DOWNLOAD_BY_SLUG = {item["slug"]: item for item in DOWNLOADS}
@@ -296,11 +303,14 @@ def save_users(users: dict) -> None:
 def create_user(username: str, billable: bool = True) -> dict:
     name = normalize_username(username)
     if not USERNAME_RE.match(name):
-        raise ValueError("用户名只能包含小写字母、数字、- 和 _，1-32 位，且以字母或数字开头")
+        raise ValueError(_t(
+            "Username may contain lowercase letters, digits, - and _, 1-32 characters, starting with a letter or digit.",
+            "用户名只能包含小写字母、数字、- 和 _，1-32 位，且以字母或数字开头",
+        ))
     with LOCK:
         users = load_users()
         if name in users:
-            raise ValueError("用户名已存在")
+            raise ValueError(_t("Username already exists.", "用户名已存在"))
         user = {
             "username": name,
             "real_name": "",
@@ -323,21 +333,21 @@ def activate_user(username: str, code: str, password: str, real_name: str) -> di
     code = (code or "").strip().upper()
     real_name = (real_name or "").strip()
     if not real_name:
-        raise ValueError("请填写真实姓名")
+        raise ValueError(_t("Please enter your real name.", "请填写真实姓名"))
     if len(real_name) > 40 or any(ch in real_name for ch in "\r\n\t"):
-        raise ValueError("真实姓名格式不正确（1-40 个字符）")
+        raise ValueError(_t("Invalid real name (1-40 characters).", "真实姓名格式不正确（1-40 个字符）"))
     if len(password or "") < 8:
-        raise ValueError("密码至少 8 位")
+        raise ValueError(_t("Password must be at least 8 characters.", "密码至少 8 位"))
     with LOCK:
         users = load_users()
         user = users.get(name)
         if not user:
-            raise ValueError("用户名不存在")
+            raise ValueError(_t("Username not found.", "用户名不存在"))
         if user.get("activated"):
-            raise ValueError("账号已激活，请直接登录")
+            raise ValueError(_t("Account is already activated; please log in.", "账号已激活，请直接登录"))
         expected = str(user.get("activation_code") or "").upper()
         if not expected or not hmac.compare_digest(code, expected):
-            raise ValueError("激活码不正确")
+            raise ValueError(_t("Invalid activation code.", "激活码不正确"))
         user["password"] = _password_record(password)
         user["real_name"] = real_name
         user["activated"] = True
@@ -358,7 +368,7 @@ def set_user_password(username: str, password: str) -> None:
         users = load_users()
         user = users.get(normalize_username(username))
         if not user:
-            raise ValueError("用户不存在")
+            raise ValueError(_t("User not found.", "用户不存在"))
         user["password"] = _password_record(password)
         save_users(users)
 
@@ -368,7 +378,7 @@ def reset_user_activation(username: str) -> dict:
         users = load_users()
         user = users.get(normalize_username(username))
         if not user:
-            raise ValueError("用户不存在")
+            raise ValueError(_t("User not found.", "用户不存在"))
         user.update(
             {
                 "activated": False,
@@ -386,7 +396,7 @@ def delete_user(username: str) -> None:
     with LOCK:
         users = load_users()
         if name not in users:
-            raise ValueError("用户不存在")
+            raise ValueError(_t("User not found.", "用户不存在"))
         sample_usage()
         clients = load_clients()
         changed = False
@@ -412,7 +422,7 @@ def set_user_billing(username: str, billable: bool) -> None:
         users = load_users()
         user = users.get(name)
         if not user:
-            raise ValueError("用户不存在")
+            raise ValueError(_t("User not found.", "用户不存在"))
         user["billable"] = bool(billable)
         save_users(users)
         _best_effort_refresh()
@@ -424,7 +434,7 @@ def set_user_disabled(username: str, disabled: bool) -> None:
         users = load_users()
         user = users.get(name)
         if not user:
-            raise ValueError("用户不存在")
+            raise ValueError(_t("User not found.", "用户不存在"))
         user["disabled"] = bool(disabled)
         save_users(users)
         _best_effort_refresh()
@@ -435,7 +445,7 @@ def set_client_disabled(client_name: str, disabled: bool) -> None:
         clients = load_clients()
         target = next((item for item in clients if item.get("name") == client_name), None)
         if not target:
-            raise ValueError("客户端不存在")
+            raise ValueError(_t("Client not found.", "客户端不存在"))
         target["disabled"] = bool(disabled)
         save_clients(clients)
         _best_effort_refresh()
@@ -566,17 +576,20 @@ def _next_address(clients: list[dict]) -> str:
         address = f"10.66.66.{last}"
         if address not in used:
             return address
-    raise ValueError("地址池已满（最多 253 个客户端）")
+    raise ValueError(_t("Address pool is full (max 253 clients).", "地址池已满（最多 253 个客户端）"))
 
 
 def add_client(name: str) -> dict:
     name = (name or "").strip()
     if not NAME_RE.match(name):
-        raise ValueError("名称只能包含字母、数字、- 和 _，1-32 位，且以字母或数字开头")
+        raise ValueError(_t(
+            "Name may contain letters, digits, - and _, 1-32 characters, starting with a letter or digit.",
+            "名称只能包含字母、数字、- 和 _，1-32 位，且以字母或数字开头",
+        ))
     with LOCK:
         clients = load_clients()
         if any(client.get("name", "").lower() == name.lower() for client in clients):
-            raise ValueError("已存在同名客户端")
+            raise ValueError(_t("A client with this name already exists.", "已存在同名客户端"))
         address = _next_address(clients)
         private_key = _run(["wg", "genkey"]).strip()
         public_key = _run(["wg", "pubkey"], input_text=private_key).strip()
@@ -622,7 +635,7 @@ def delete_client(name: str) -> None:
         clients = load_clients()
         target = next((c for c in clients if c.get("name") == name), None)
         if not target:
-            raise ValueError("客户端不存在")
+            raise ValueError(_t("Client not found.", "客户端不存在"))
         old_clients = [dict(item) for item in clients]
         old_conf = WG_CONF.read_text(encoding="utf-8") if WG_CONF.exists() else None
         remaining = [c for c in clients if c.get("name") != name]
@@ -954,20 +967,20 @@ def top_up_user(username: str, amount_text: str) -> dict:
     try:
         amount = Decimal(text)
     except InvalidOperation as exc:
-        raise ValueError("金额格式不正确") from exc
+        raise ValueError(_t("Invalid amount.", "金额格式不正确")) from exc
     if not amount.is_finite() or amount <= 0:
-        raise ValueError("充值金额必须大于 0")
+        raise ValueError(_t("Top-up amount must be greater than 0.", "充值金额必须大于 0"))
     if amount > Decimal("100000"):
-        raise ValueError("单次充值金额过大")
+        raise ValueError(_t("Top-up amount is too large.", "单次充值金额过大"))
     if amount != amount.quantize(Decimal("0.01")):
-        raise ValueError("金额最多保留两位小数")
+        raise ValueError(_t("Amount may have at most 2 decimal places.", "金额最多保留两位小数"))
     amount = amount.quantize(Decimal("0.01"))
     with LOCK:
         sample_usage()
         users = load_users()
         user = users.get(normalize_username(username))
         if not user:
-            raise ValueError("用户不存在")
+            raise ValueError(_t("User not found.", "用户不存在"))
         balance = get_balance(user) + amount
         user["balance"] = f"{balance:.6f}"
         log = user.setdefault("balance_log", [])
@@ -1067,13 +1080,13 @@ def update_price(new_price_raw: str) -> tuple[bool, str]:
     try:
         price = Decimal(text)
     except InvalidOperation as exc:
-        raise ValueError("价格格式不正确") from exc
+        raise ValueError(_t("Invalid price.", "价格格式不正确")) from exc
     if not price.is_finite() or price < 0:
-        raise ValueError("价格必须是非负数字")
+        raise ValueError(_t("Price must be a non-negative number.", "价格必须是非负数字"))
     if price > Decimal("100000"):
-        raise ValueError("价格过大")
+        raise ValueError(_t("Price is too large.", "价格过大"))
     if price != price.quantize(Decimal("0.01")):
-        raise ValueError("价格最多保留两位小数")
+        raise ValueError(_t("Price may have at most 2 decimal places.", "价格最多保留两位小数"))
     canonical = f"{price:.2f}"
     with LOCK:
         sample_usage()
@@ -1092,11 +1105,11 @@ def set_client_owner(client_name: str, owner: str) -> None:
         sample_usage()
         users = load_users()
         if target_owner and target_owner not in users:
-            raise ValueError("用户不存在")
+            raise ValueError(_t("User not found.", "用户不存在"))
         clients = load_clients()
         target = next((item for item in clients if item.get("name") == client_name), None)
         if not target:
-            raise ValueError("客户端不存在")
+            raise ValueError(_t("Client not found.", "客户端不存在"))
         target["owner"] = target_owner
         save_clients(clients)
         _best_effort_refresh()
@@ -1107,14 +1120,14 @@ def set_client_owner(client_name: str, owner: str) -> None:
 
 def validate_endpoint(value: str) -> None:
     if not value:
-        raise ValueError("Endpoint 不能为空")
+        raise ValueError(_t("Endpoint is required.", "Endpoint 不能为空"))
     try:
         ipaddress.ip_address(value)
         return
     except ValueError:
         pass
     if not HOST_RE.match(value):
-        raise ValueError("Endpoint 不是合法的主机名或 IP")
+        raise ValueError(_t("Endpoint must be a valid hostname or IP.", "Endpoint 不是合法的主机名或 IP"))
 
 
 def validate_dns(value: str) -> None:
@@ -1123,29 +1136,29 @@ def validate_dns(value: str) -> None:
     for part in value.split(","):
         part = part.strip()
         if not part:
-            raise ValueError("DNS 格式不正确")
+            raise ValueError(_t("Invalid DNS format.", "DNS 格式不正确"))
         try:
             ipaddress.ip_address(part)
         except ValueError as exc:
-            raise ValueError(f"DNS {part} 不是合法 IP") from exc
+            raise ValueError(_t(f"DNS {part} is not a valid IP.", f"DNS {part} 不是合法 IP")) from exc
 
 
 def validate_allowed_ips(value: str) -> None:
     if not value:
-        raise ValueError("AllowedIPs 不能为空")
+        raise ValueError(_t("AllowedIPs is required.", "AllowedIPs 不能为空"))
     for part in value.split(","):
         part = part.strip()
         try:
             ipaddress.ip_network(part, strict=False)
         except ValueError as exc:
-            raise ValueError(f"AllowedIPs {part} 不是合法网段") from exc
+            raise ValueError(_t(f"AllowedIPs {part} is not a valid network.", f"AllowedIPs {part} 不是合法网段")) from exc
 
 
 def validate_currency(value: str) -> None:
     if not value:
-        raise ValueError("计费货币符号不能为空")
+        raise ValueError(_t("Currency symbol is required.", "计费货币符号不能为空"))
     if len(value) > 8 or any(ch in value for ch in "\r\n\t"):
-        raise ValueError("计费货币符号格式不正确（1-8 个字符）")
+        raise ValueError(_t("Invalid currency symbol (1-8 characters).", "计费货币符号格式不正确（1-8 个字符）"))
 
 
 # ───────────────────────────── flask app ─────────────────────────────
@@ -1174,6 +1187,64 @@ def human_bytes(value: int) -> str:
 
 
 app.jinja_env.filters["bytes"] = human_bytes
+
+
+def _pick_lang(accept_language: str, override: str = "") -> str:
+    override = (override or "").strip().lower()
+    if override.startswith("zh"):
+        return "zh"
+    if override.startswith("en"):
+        return "en"
+    weighted = []
+    for index, part in enumerate((accept_language or "").split(",")):
+        pieces = [piece.strip() for piece in part.split(";") if piece.strip()]
+        if not pieces or not pieces[0]:
+            continue
+        tag = pieces[0].lower()
+        quality = 1.0
+        for piece in pieces[1:]:
+            if piece.lower().startswith("q="):
+                try:
+                    quality = float(piece[2:])
+                except ValueError:
+                    quality = 0.0
+        weighted.append((-quality, index, tag))
+    for _, _, tag in sorted(weighted):
+        if tag.startswith("zh"):
+            return "zh"
+        if tag.startswith("en"):
+            return "en"
+    return "en"
+
+
+def get_lang() -> str:
+    if not has_request_context():
+        return "en"
+    explicit = (request.args.get("lang") or "").strip().lower()
+    if explicit.startswith("zh"):
+        session["lang"] = "zh"
+        return "zh"
+    if explicit.startswith("en"):
+        session["lang"] = "en"
+        return "en"
+    saved = session.get("lang")
+    if saved in ("en", "zh"):
+        return saved
+    return _pick_lang(request.headers.get("Accept-Language", ""))
+
+
+def _t(en: str, zh: str) -> str:
+    return zh if get_lang() == "zh" else en
+
+
+@app.context_processor
+def inject_i18n():
+    lang = get_lang()
+
+    def t(en: str, zh: str) -> str:
+        return zh if lang == "zh" else en
+
+    return {"lang": lang, "t": t}
 
 
 def csrf_token() -> str:
@@ -1294,14 +1365,17 @@ def login():
         with AUTH_LOCK:
             failures, locked_until = LOGIN_FAILURES.get(ip, (0, 0.0))
             if locked_until > now:
-                flash("尝试次数过多，请稍后再试。", "error")
+                flash(_t("Too many attempts. Please try again later.", "尝试次数过多，请稍后再试。"), "error")
                 return render_template("login.html", next_url=next_url), 429
         password = request.form.get("password", "")
         if verify_password(password):
             with AUTH_LOCK:
                 LOGIN_FAILURES.pop(ip, None)
+            saved_lang = session.get("lang")
             session.clear()
             session.permanent = True
+            if saved_lang in ("en", "zh"):
+                session["lang"] = saved_lang
             session["auth"] = True
             session["_csrf"] = secrets.token_urlsafe(24)
             if next_url.startswith("/") and not next_url.startswith("//"):
@@ -1313,7 +1387,7 @@ def login():
                 LOGIN_FAILURES[ip] = (0, now + 300)
             else:
                 LOGIN_FAILURES[ip] = (failures, 0.0)
-        flash("密码不正确。", "error")
+        flash(_t("Incorrect password.", "密码不正确。"), "error")
     return render_template("login.html", next_url=next_url)
 
 
@@ -1389,9 +1463,15 @@ def add_client_route():
     name = (request.form.get("name") or "").strip()
     try:
         client = add_client(name)
-        flash(f"客户端 {client['name']} 已创建（{client['address']}）。", "ok")
+        flash(
+            _t(
+                f"Client {client['name']} created ({client['address']}).",
+                f"客户端 {client['name']} 已创建（{client['address']}）。",
+            ),
+            "ok",
+        )
     except Exception as exc:  # noqa: BLE001 - surface the message to the admin
-        flash(f"创建失败：{exc}", "error")
+        flash(_t(f"Creation failed: {exc}", f"创建失败：{exc}"), "error")
     return redirect(url_for("index"))
 
 
@@ -1400,9 +1480,9 @@ def add_client_route():
 def delete_client_route(name: str):
     try:
         delete_client(name)
-        flash(f"客户端 {name} 已删除。", "ok")
+        flash(_t(f"Client {name} deleted.", f"客户端 {name} 已删除。"), "ok")
     except Exception as exc:  # noqa: BLE001
-        flash(f"删除失败：{exc}", "error")
+        flash(_t(f"Delete failed: {exc}", f"删除失败：{exc}"), "error")
     return redirect(url_for("index"))
 
 
@@ -1413,11 +1493,17 @@ def set_client_owner_route(name: str):
     try:
         set_client_owner(name, owner)
         if normalize_username(owner):
-            flash(f"客户端 {name} 已关联到用户 {normalize_username(owner)}。", "ok")
+            flash(
+                _t(
+                    f"Client {name} assigned to user {normalize_username(owner)}.",
+                    f"客户端 {name} 已关联到用户 {normalize_username(owner)}。",
+                ),
+                "ok",
+            )
         else:
-            flash(f"客户端 {name} 已取消关联。", "ok")
+            flash(_t(f"Client {name} unassigned.", f"客户端 {name} 已取消关联。"), "ok")
     except Exception as exc:  # noqa: BLE001
-        flash(f"关联失败：{exc}", "error")
+        flash(_t(f"Assignment failed: {exc}", f"关联失败：{exc}"), "error")
     return redirect(url_for("index"))
 
 
@@ -1428,11 +1514,14 @@ def set_client_disabled_route(name: str):
     try:
         set_client_disabled(name, disabled)
         flash(
-            f"设备 {name} 已{'停用' if disabled else '启用'}（VPN 访问将显示停用提示页）。",
+            _t(
+                f"Device {name} {'disabled' if disabled else 'enabled'} (VPN access will show the disabled notice page).",
+                f"设备 {name} 已{'停用' if disabled else '启用'}（VPN 访问将显示停用提示页）。",
+            ),
             "ok",
         )
     except Exception as exc:  # noqa: BLE001
-        flash(f"操作失败：{exc}", "error")
+        flash(_t(f"Operation failed: {exc}", f"操作失败：{exc}"), "error")
     return redirect(url_for("index"))
 
 
@@ -1505,11 +1594,14 @@ def create_user_route():
     try:
         user = create_user(username, billable)
         flash(
-            f"用户 {user['username']} 已创建；激活码 {user['activation_code']}（交给用户完成首次激活）。",
+            _t(
+                f"User {user['username']} created; activation code {user['activation_code']} (give it to the user for first activation).",
+                f"用户 {user['username']} 已创建；激活码 {user['activation_code']}（交给用户完成首次激活）。",
+            ),
             "ok",
         )
     except Exception as exc:  # noqa: BLE001
-        flash(f"创建失败：{exc}", "error")
+        flash(_t(f"Creation failed: {exc}", f"创建失败：{exc}"), "error")
     return redirect(url_for("index") + "#users")
 
 
@@ -1519,9 +1611,15 @@ def user_billing_route(name: str):
     billable = request.form.get("billable") == "1"
     try:
         set_user_billing(name, billable)
-        flash(f"用户 {name} 已{'开启' if billable else '关闭'}计费。", "ok")
+        flash(
+            _t(
+                f"Billing {'enabled' if billable else 'disabled'} for user {name}.",
+                f"用户 {name} 已{'开启' if billable else '关闭'}计费。",
+            ),
+            "ok",
+        )
     except Exception as exc:  # noqa: BLE001
-        flash(f"操作失败：{exc}", "error")
+        flash(_t(f"Operation failed: {exc}", f"操作失败：{exc}"), "error")
     return redirect(url_for("index") + "#users")
 
 
@@ -1532,11 +1630,14 @@ def user_topup_route(name: str):
         result = top_up_user(name, request.form.get("amount") or "")
         currency = load_config().get("currency", "¥")
         flash(
-            f"已为用户 {name} 增加 {currency}{result['amount']}，当前余额 {currency}{format_balance(result['balance'])}。",
+            _t(
+                f"Added {currency}{result['amount']} to user {name}; current balance {currency}{format_balance(result['balance'])}.",
+                f"已为用户 {name} 增加 {currency}{result['amount']}，当前余额 {currency}{format_balance(result['balance'])}。",
+            ),
             "ok",
         )
     except Exception as exc:  # noqa: BLE001
-        flash(f"加余额失败：{exc}", "error")
+        flash(_t(f"Top-up failed: {exc}", f"加余额失败：{exc}"), "error")
     return redirect(url_for("index") + "#users")
 
 
@@ -1547,11 +1648,14 @@ def user_disabled_route(name: str):
     try:
         set_user_disabled(name, disabled)
         flash(
-            f"用户 {name} 已{'停用' if disabled else '启用'}（名下设备将显示停用提示页）。",
+            _t(
+                f"User {name} {'disabled' if disabled else 'enabled'} (their devices will show the disabled notice page).",
+                f"用户 {name} 已{'停用' if disabled else '启用'}（名下设备将显示停用提示页）。",
+            ),
             "ok",
         )
     except Exception as exc:  # noqa: BLE001
-        flash(f"操作失败：{exc}", "error")
+        flash(_t(f"Operation failed: {exc}", f"操作失败：{exc}"), "error")
     return redirect(url_for("index") + "#users")
 
 
@@ -1561,11 +1665,14 @@ def user_reset_route(name: str):
     try:
         user = reset_user_activation(name)
         flash(
-            f"用户 {name} 已重置，需要重新激活；新激活码 {user['activation_code']}。",
+            _t(
+                f"User {name} reset; reactivation required. New activation code: {user['activation_code']}.",
+                f"用户 {name} 已重置，需要重新激活；新激活码 {user['activation_code']}。",
+            ),
             "ok",
         )
     except Exception as exc:  # noqa: BLE001
-        flash(f"重置失败：{exc}", "error")
+        flash(_t(f"Reset failed: {exc}", f"重置失败：{exc}"), "error")
     return redirect(url_for("index") + "#users")
 
 
@@ -1574,9 +1681,12 @@ def user_reset_route(name: str):
 def user_delete_route(name: str):
     try:
         delete_user(name)
-        flash(f"用户 {name} 已删除，名下设备已取消关联。", "ok")
+        flash(
+            _t(f"User {name} deleted; their devices were unassigned.", f"用户 {name} 已删除，名下设备已取消关联。"),
+            "ok",
+        )
     except Exception as exc:  # noqa: BLE001
-        flash(f"删除失败：{exc}", "error")
+        flash(_t(f"Delete failed: {exc}", f"删除失败：{exc}"), "error")
     return redirect(url_for("index") + "#users")
 
 
@@ -1588,13 +1698,22 @@ def update_price_route():
         currency = load_config().get("currency", "¥")
         if changed:
             flash(
-                f"价格已更新为 {currency}{value} / 100 MB；之前的流量仍按旧价计费。",
+                _t(
+                    f"Price updated to {currency}{value} / 100 MB; earlier traffic is still billed at the old price.",
+                    f"价格已更新为 {currency}{value} / 100 MB；之前的流量仍按旧价计费。",
+                ),
                 "ok",
             )
         else:
-            flash(f"价格未变化（当前 {currency}{value} / 100 MB）。", "ok")
+            flash(
+                _t(
+                    f"Price unchanged (current {currency}{value} / 100 MB).",
+                    f"价格未变化（当前 {currency}{value} / 100 MB）。",
+                ),
+                "ok",
+            )
     except Exception as exc:  # noqa: BLE001
-        flash(f"改价失败：{exc}", "error")
+        flash(_t(f"Price update failed: {exc}", f"改价失败：{exc}"), "error")
     return redirect(url_for("index") + "#billing")
 
 
@@ -1604,9 +1723,15 @@ def auto_disconnect_route():
     enabled = request.form.get("enabled") == "1"
     try:
         set_auto_disconnect(enabled)
-        flash(f"余额不足自动断开已{'开启' if enabled else '关闭'}。", "ok")
+        flash(
+            _t(
+                f"Auto-restriction for insufficient balance {'enabled' if enabled else 'disabled'}.",
+                f"余额不足自动断开已{'开启' if enabled else '关闭'}。",
+            ),
+            "ok",
+        )
     except Exception as exc:  # noqa: BLE001
-        flash(f"设置失败：{exc}", "error")
+        flash(_t(f"Setting failed: {exc}", f"设置失败：{exc}"), "error")
     return redirect(url_for("index") + "#billing")
 
 
@@ -1676,7 +1801,7 @@ def user_login():
     with AUTH_LOCK:
         failures, locked_until = USER_LOGIN_FAILURES.get(ip, (0, 0.0))
         if locked_until > now:
-            flash("尝试次数过多，请稍后再试。", "error")
+            flash(_t("Too many attempts. Please try again later.", "尝试次数过多，请稍后再试。"), "error")
             return render_template("user_login.html"), 429
     if verify_user_password(username, password):
         with AUTH_LOCK:
@@ -1687,7 +1812,13 @@ def user_login():
     with AUTH_LOCK:
         failures += 1
         USER_LOGIN_FAILURES[ip] = (0, now + 300) if failures >= 5 else (failures, 0.0)
-    flash("用户名或密码不正确；未激活的账号请先完成首次激活。", "error")
+    flash(
+        _t(
+            "Incorrect username or password; unactivated accounts must activate first.",
+            "用户名或密码不正确；未激活的账号请先完成首次激活。",
+        ),
+        "error",
+    )
     return render_template("user_login.html")
 
 
@@ -1699,7 +1830,7 @@ def user_activate():
     password = request.form.get("password") or ""
     confirm = request.form.get("confirm_password") or ""
     if password != confirm:
-        flash("两次输入的密码不一致。", "error")
+        flash(_t("Passwords do not match.", "两次输入的密码不一致。"), "error")
         return render_template("user_login.html")
     try:
         activate_user(username, code, password, real_name)
@@ -1708,7 +1839,7 @@ def user_activate():
         return render_template("user_login.html")
     session["user"] = username
     session.permanent = True
-    flash("账号已激活，欢迎使用。", "ok")
+    flash(_t("Account activated. Welcome.", "账号已激活，欢迎使用。"), "ok")
     return redirect(url_for("user_page"))
 
 
@@ -1726,14 +1857,14 @@ def user_change_password():
     new = request.form.get("new_password") or ""
     confirm = request.form.get("confirm_password") or ""
     if not verify_user_password(username, old):
-        flash("当前密码不正确。", "error")
+        flash(_t("Current password is incorrect.", "当前密码不正确。"), "error")
     elif len(new) < 8:
-        flash("新密码至少 8 位。", "error")
+        flash(_t("New password must be at least 8 characters.", "新密码至少 8 位。"), "error")
     elif new != confirm:
-        flash("两次输入的新密码不一致。", "error")
+        flash(_t("The new passwords do not match.", "两次输入的新密码不一致。"), "error")
     else:
         set_user_password(username, new)
-        flash("密码已更新。", "ok")
+        flash(_t("Password updated.", "密码已更新。"), "ok")
     return redirect(url_for("user_page") + "#account")
 
 
@@ -1778,7 +1909,7 @@ def update_settings():
         validate_allowed_ips(allowed_ips)
         validate_currency(currency)
     except ValueError as exc:
-        flash(f"设置未保存：{exc}", "error")
+        flash(_t(f"Settings not saved: {exc}", f"设置未保存：{exc}"), "error")
         return redirect(url_for("index") + "#settings")
     with LOCK:
         cfg = load_config()
@@ -1788,7 +1919,13 @@ def update_settings():
         cfg["currency"] = currency
         save_config(cfg)
         sync_client_files(load_clients())
-    flash("设置已保存。Endpoint/DNS/AllowedIPs 变更需重新导出并导入设备配置；计费货币符号立即生效。", "ok")
+    flash(
+        _t(
+            "Settings saved. Endpoint/DNS/AllowedIPs changes require re-exporting and re-importing client configs; the currency symbol applies immediately.",
+            "设置已保存。Endpoint/DNS/AllowedIPs 变更需重新导出并导入设备配置；计费货币符号立即生效。",
+        ),
+        "ok",
+    )
     return redirect(url_for("index") + "#settings")
 
 
@@ -1799,14 +1936,14 @@ def change_password():
     new_password = request.form.get("new_password") or ""
     confirm = request.form.get("confirm_password") or ""
     if not verify_password(old_password):
-        flash("原密码不正确。", "error")
+        flash(_t("Current password is incorrect.", "原密码不正确。"), "error")
     elif len(new_password) < 8:
-        flash("新密码至少 8 位。", "error")
+        flash(_t("New password must be at least 8 characters.", "新密码至少 8 位。"), "error")
     elif new_password != confirm:
-        flash("两次输入的新密码不一致。", "error")
+        flash(_t("The new passwords do not match.", "两次输入的新密码不一致。"), "error")
     else:
         set_password(new_password)
-        flash("管理员密码已更新。", "ok")
+        flash(_t("Admin password updated.", "管理员密码已更新。"), "ok")
     return redirect(url_for("index") + "#security")
 
 
@@ -1815,9 +1952,9 @@ def change_password():
 def restart_service():
     try:
         _run(["systemctl", "restart", "wg-quick@wg0"], timeout=25)
-        flash("WireGuard 服务已重启。", "ok")
+        flash(_t("WireGuard service restarted.", "WireGuard 服务已重启。"), "ok")
     except Exception as exc:  # noqa: BLE001
-        flash(f"重启失败：{exc}", "error")
+        flash(_t(f"Restart failed: {exc}", f"重启失败：{exc}"), "error")
     return redirect(url_for("index"))
 
 

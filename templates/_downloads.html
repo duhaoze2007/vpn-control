@@ -1,14 +1,14 @@
   <section class="card" id="downloads">
     <div class="card-head">
-      <h2>客户端下载</h2>
-      <span class="hint">安装包来自官方 wireguard.com，Windows / Android 已校验签名</span>
+      <h2>{{ t('Client downloads', '客户端下载') }}</h2>
+      <span class="hint">{{ t('Packages come from the official wireguard.com; Windows and Android signatures have been verified', '安装包来自官方 wireguard.com，Windows / Android 已校验签名') }}</span>
     </div>
     <div class="dl-grid">
       <div class="dl-card">
         <div class="dl-head"><span class="dl-os">Windows</span><span class="hint">10 / 11</span></div>
         {% if downloads.get('windows-installer') %}
-        <div class="hint">{{ downloads['windows-installer'].note }}</div>
-        <a class="btn btn-primary btn-sm" href="{{ url_for('download', slug='windows-installer') }}">下载官方安装器 (.exe) · {{ downloads['windows-installer'].size|bytes }}</a>
+        <div class="hint">{{ t(downloads['windows-installer'].note_en, downloads['windows-installer'].note_zh) }}</div>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('download', slug='windows-installer') }}">{{ t('Download official installer (.exe)', '下载官方安装器 (.exe)') }} · {{ downloads['windows-installer'].size|bytes }}</a>
         {% endif %}
         <div class="dl-links">
           <span class="hint">MSI：</span>
@@ -19,26 +19,26 @@
       </div>
       <div class="dl-card">
         <div class="dl-head"><span class="dl-os">macOS</span><span class="hint">14+</span></div>
-        <div class="hint">官方只通过 Mac App Store 分发，没有独立安装包</div>
-        <a class="btn btn-primary btn-sm" href="https://apps.apple.com/app/wireguard/id1451685025" target="_blank" rel="noopener">前往 Mac App Store ↗</a>
+        <div class="hint">{{ t('macOS is distributed only through the Mac App Store; there is no standalone installer', '官方只通过 Mac App Store 分发，没有独立安装包') }}</div>
+        <a class="btn btn-primary btn-sm" href="https://apps.apple.com/app/wireguard/id1451685025" target="_blank" rel="noopener">{{ t('Open the Mac App Store', '前往 Mac App Store') }} ↗</a>
       </div>
       <div class="dl-card">
         <div class="dl-head"><span class="dl-os">Android</span><span class="hint">10+</span></div>
         {% if downloads.get('android-apk') %}
-        <div class="hint">{{ downloads['android-apk'].note }}</div>
-        <a class="btn btn-primary btn-sm" href="{{ url_for('download', slug='android-apk') }}">下载 APK · {{ downloads['android-apk'].size|bytes }}</a>
+        <div class="hint">{{ t(downloads['android-apk'].note_en, downloads['android-apk'].note_zh) }}</div>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('download', slug='android-apk') }}">{{ t('Download APK', '下载 APK') }} · {{ downloads['android-apk'].size|bytes }}</a>
         {% endif %}
         <div class="dl-links"><a href="https://play.google.com/store/apps/details?id=com.wireguard.android" target="_blank" rel="noopener">Google Play ↗</a></div>
       </div>
       <div class="dl-card">
         <div class="dl-head"><span class="dl-os">iOS</span><span class="hint">16+</span></div>
-        <div class="hint">App Store 安装后，用上方客户端的二维码导入配置</div>
-        <a class="btn btn-primary btn-sm" href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">前往 App Store ↗</a>
+        <div class="hint">{{ t('Install from the App Store, then import a config with the QR code from above', 'App Store 安装后，用上方客户端的二维码导入配置') }}</div>
+        <a class="btn btn-primary btn-sm" href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">{{ t('Open the App Store', '前往 App Store') }} ↗</a>
       </div>
     </div>
     <div class="dl-foot">
-      {% if downloads.get('checksums') %}<a class="hint" href="{{ url_for('download', slug='checksums') }}">SHA-256 校验值</a>{% endif %}
+      {% if downloads.get('checksums') %}<a class="hint" href="{{ url_for('download', slug='checksums') }}">{{ t('SHA-256 checksums', 'SHA-256 校验值') }}</a>{% endif %}
       <span class="hint">·</span>
-      <a class="hint" href="https://www.wireguard.com/install/" target="_blank" rel="noopener">官方下载页 ↗</a>
+      <a class="hint" href="https://www.wireguard.com/install/" target="_blank" rel="noopener">{{ t('Official download page', '官方下载页') }} ↗</a>
     </div>
   </section>
