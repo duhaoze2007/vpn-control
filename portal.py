@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Captive portal for restricted VPN clients.
 
-- HTTP on 127.0.0.1:8096: serves the notice page and 302-redirects all other paths
+- HTTP on 10.66.66.1:8096: serves the notice page and 302-redirects all other paths
   to the portal so OS captive-portal detection can pop up.
-- DNS on 127.0.0.1:5354 (UDP+TCP): answers every A query with 10.66.66.1.
+- DNS on 10.66.66.1:5354 (UDP+TCP): answers every A query with 10.66.66.1.
 
 iptables only redirects restricted clients (disabled device/user or balance due
 with auto_disconnect on) here; all other forwarded traffic is dropped.
@@ -19,6 +19,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 DATA_DIR = Path("/etc/vpn-admin")
 CLIENTS_FILE = DATA_DIR / "clients.json"
@@ -29,12 +30,26 @@ PORTAL_IP = "10.66.66.1"
 HTTP_BIND = ("10.66.66.1", 8096)
 DNS_BIND = ("10.66.66.1", 5354)
 
-MESSAGES = {
-    "balance": "余额不足，请先联系管理员充值再使用。",
-    "device": "您的设备被停用，请联系管理员。",
-    "account": "您的账户被停用，请联系管理员。",
+TEXTS = {
+    "en": {
+        "title": "VPN Access Restricted",
+        "balance": "Insufficient balance. Please contact the administrator to top up and try again.",
+        "device": "Your device has been disabled. Please contact the administrator.",
+        "account": "Your account has been disabled. Please contact the administrator.",
+        "default": "Network access is restricted. Please contact the administrator.",
+        "hint_balance": "Reconnect or refresh this page once the top-up is credited.",
+        "hint_disabled": "Reconnect or refresh this page after the administrator re-enables it.",
+    },
+    "zh": {
+        "title": "VPN 访问受限",
+        "balance": "余额不足，请先联系管理员充值再使用。",
+        "device": "您的设备被停用，请联系管理员。",
+        "account": "您的账户被停用，请联系管理员。",
+        "default": "当前网络访问受限，请联系管理员。",
+        "hint_balance": "充值到账后重新连接或刷新页面即可恢复访问。",
+        "hint_disabled": "管理员解除停用后重新连接或刷新页面即可恢复访问。",
+    },
 }
-DEFAULT_MESSAGE = "当前网络访问受限，请联系管理员。"
 
 
 def _load_json(path: Path, default):
@@ -72,20 +87,49 @@ def reason_for_ip(ip: str) -> str:
     return ""
 
 
-def page_bytes(reason: str) -> bytes:
-    message = MESSAGES.get(reason, DEFAULT_MESSAGE)
-    hint = (
-        "充值到账后重新连接或刷新页面即可恢复访问。"
-        if reason == "balance"
-        else "管理员解除停用后重新连接或刷新页面即可恢复访问。"
-    )
+def pick_lang(accept_language: str, override: str = "") -> str:
+    """Pick en/zh from an explicit ?lang= value or the browser's Accept-Language."""
+    override = (override or "").strip().lower()
+    if override.startswith("zh"):
+        return "zh"
+    if override.startswith("en"):
+        return "en"
+    weighted = []
+    for index, part in enumerate((accept_language or "").split(",")):
+        pieces = [piece.strip() for piece in part.split(";") if piece.strip()]
+        if not pieces or not pieces[0]:
+            continue
+        tag = pieces[0].lower()
+        quality = 1.0
+        for piece in pieces[1:]:
+            if piece.lower().startswith("q="):
+                try:
+                    quality = float(piece[2:])
+                except ValueError:
+                    quality = 0.0
+        weighted.append((-quality, index, tag))
+    for _, _, tag in sorted(weighted):
+        if tag.startswith("zh"):
+            return "zh"
+        if tag.startswith("en"):
+            return "en"
+    return "en"
+
+
+def page_bytes(reason: str, lang: str = "en") -> bytes:
+    if lang not in TEXTS:
+        lang = "en"
+    texts = TEXTS[lang]
+    message = texts.get(reason, texts["default"])
+    hint = texts["hint_balance"] if reason == "balance" else texts["hint_disabled"]
+    html_lang = "zh-CN" if lang == "zh" else "en"
     html = f"""<!doctype html>
-<html lang="zh-CN">
+<html lang="{html_lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>VPN 访问受限</title>
+<title>{texts["title"]}</title>
 <style>
 *{{box-sizing:border-box}}
 body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
@@ -104,14 +148,17 @@ body::before{{content:"";position:fixed;inset:0;pointer-events:none;
 h1{{margin:0 0 12px;font-size:19px;letter-spacing:1.5px}}
 .msg{{margin:0;font-size:15px;line-height:1.75;color:#d5e5ff}}
 .hint{{margin:16px 0 0;font-size:12px;line-height:1.6;color:#7f8dab}}
+.langsw{{margin:14px 0 0;font-size:12px}}
+.langsw a{{color:#3ee8ff;text-decoration:none;margin:0 5px}}
 </style>
 </head>
 <body>
 <div class="card">
   <div class="logo"></div>
-  <h1>VPN 访问受限</h1>
+  <h1>{texts["title"]}</h1>
   <p class="msg">{message}</p>
   <p class="hint">{hint}</p>
+  <p class="langsw"><a href="/?lang=zh">中文</a> · <a href="/?lang=en">English</a></p>
 </div>
 </body>
 </html>
@@ -137,11 +184,15 @@ class PortalHandler(BaseHTTPRequestHandler):
 
     def _handle(self, head: bool):
         reason = reason_for_ip(self.client_address[0])
-        path = self.path.split("?", 1)[0]
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
+        override = (query.get("lang") or [""])[0]
+        lang = pick_lang(self.headers.get("Accept-Language", ""), override)
         if path in ("/", "/index.html", "/portal", "/portal/"):
             self._send(
                 200,
-                page_bytes(reason),
+                page_bytes(reason, lang),
                 {"Content-Type": "text/html; charset=utf-8"},
                 head=head,
             )

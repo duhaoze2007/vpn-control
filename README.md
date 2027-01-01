@@ -14,7 +14,7 @@ A self-hosted WireGuard management panel with a user portal, prepaid balance, us
   - Device disabled: “Your device has been disabled. Please contact the administrator.”
   - Account disabled: “Your account has been disabled. Please contact the administrator.”
   - Insufficient balance: “Insufficient balance. Please contact the administrator to top up and try again.”
-  - (The current UI and notice text are in Chinese.)
+  - The captive-portal page is **bilingual (English/Chinese)** and automatically follows the browser's `Accept-Language` header (`?lang=en` / `?lang=zh` can override). The admin/user web UI is currently in Chinese.
 - **Optional official client downloads** — `scripts/fetch-downloads.sh` mirrors official WireGuard installers for Windows and Android from `download.wireguard.com`.
 - **Bilingual one-click installer** — `install.sh` detects the system locale (`zh*` → Chinese, otherwise English) and can be forced with `--lang en|zh`.
 
@@ -128,6 +128,7 @@ Back up `/etc/vpn-admin/` and `/etc/wireguard/` together (they contain private k
   - 设备停用：您的设备被停用，请联系管理员。
   - 账户停用：您的账户被停用，请联系管理员。
   - 余额不足：余额不足，请先联系管理员充值再使用。
+  - 提示页中英双语，按浏览器 `Accept-Language` 自动切换（也可用 `?lang=en` / `?lang=zh` 手动指定）；管理端/用户端界面目前仍是中文。
 - **可选官方客户端安装包镜像** — `scripts/fetch-downloads.sh` 从 `download.wireguard.com` 下载官方 Windows/Android 安装包。
 - **中英双语一键部署脚本** — `install.sh` 按系统 locale 自动选择中文/英文（`zh*` 选中文，其余英文），也可用 `--lang en|zh` 强制指定。
 
