@@ -9,6 +9,7 @@ WG_DIR="/etc/wireguard"
 CADDY_IMPORT="/etc/caddy/vpn-admin.caddy"
 DOMAIN=""
 PORT="51820"
+CURRENCY="¥"
 LANG_CODE=""
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -42,12 +43,13 @@ usage() {
 
   --domain <域名>   面板使用的公网域名（必填；DNS A 记录需指向本机）
   --port <端口>     WireGuard UDP 监听端口（默认 51820）
+  --currency <符号> 计费货币符号（默认 ¥，如 $ / € / RM / USD）
   --lang en|zh      强制安装脚本语言（默认跟随系统 locale）
   -h, --help        显示帮助
 
 示例：
   sudo bash install.sh --domain vpn.example.com
-  sudo bash install.sh --domain vpn.example.com --port 51820 --lang en
+  sudo bash install.sh --domain vpn.example.com --port 51820 --currency '¥' --lang en
 EOF
   else
     cat <<'EOF'
@@ -55,12 +57,13 @@ Usage: sudo bash install.sh [options]
 
   --domain <domain>  Public domain for the panel (required; DNS A record must point here)
   --port <port>      WireGuard UDP listen port (default 51820)
+  --currency <sym>   Currency symbol shown in the panel (default ¥; e.g. $ / € / RM / USD)
   --lang en|zh       Force installer language (default follows the system locale)
   -h, --help         Show this help
 
 Examples:
   sudo bash install.sh --domain vpn.example.com
-  sudo bash install.sh --domain vpn.example.com --port 51820 --lang en
+  sudo bash install.sh --domain vpn.example.com --port 51820 --currency '¥' --lang en
 EOF
   fi
 }
@@ -77,6 +80,11 @@ while [ "$#" -gt 0 ]; do
       PORT="$2"; shift 2 ;;
     --port=*)
       PORT="${1#*=}"; shift ;;
+    --currency)
+      [ "$#" -ge 2 ] || die "--currency needs a value" "--currency 需要一个值"
+      CURRENCY="$2"; shift 2 ;;
+    --currency=*)
+      CURRENCY="${1#*=}"; shift ;;
     --lang)
       [ "$#" -ge 2 ] || die "--lang needs en or zh" "--lang 需要 en 或 zh"
       LANG_CODE="$2"; shift 2 ;;
@@ -120,9 +128,16 @@ case "$PORT" in
   ''|*[!0-9]*) die "Invalid port: $PORT" "端口不正确：$PORT" ;;
 esac
 [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "Port must be 1-65535" "端口必须在 1-65535 之间"
+[ -n "$CURRENCY" ] || die "Currency symbol cannot be empty." "计费货币符号不能为空。"
+case "$CURRENCY" in
+  *$'\n'*|*$'\r'*|*$'\t'*) die "Invalid currency symbol." "计费货币符号格式不正确。" ;;
+esac
+if [ "${#CURRENCY}" -gt 8 ]; then
+  die "Currency symbol is too long (max 8 characters)." "计费货币符号过长（最多 8 个字符）。"
+fi
 
 say "VPN Control installer" "VPN Control 安装程序"
-say "Domain: $DOMAIN | WireGuard UDP port: $PORT" "域名：$DOMAIN | WireGuard UDP 端口：$PORT"
+say "Domain: $DOMAIN | WireGuard UDP port: $PORT | Currency: $CURRENCY" "域名：$DOMAIN | WireGuard UDP 端口：$PORT | 货币符号：$CURRENCY"
 say "Make sure the DNS A record points to this server and the cloud firewall allows TCP 80, TCP 443 and UDP $PORT." \
     "请确认 DNS A 记录指向本机，并在云防火墙放行 TCP 80、TCP 443 和 UDP $PORT。"
 
@@ -153,18 +168,19 @@ fi
 install -d -m 700 "$DATA_DIR" "$WG_DIR"
 
 say "Writing configuration..." "正在写入配置..."
-python3 - "$DATA_DIR/config.json" "$DOMAIN" "$PORT" <<'PY'
+python3 - "$DATA_DIR/config.json" "$DOMAIN" "$PORT" "$CURRENCY" <<'PY'
 import json
 import os
 import sys
 
-path, domain, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+path, domain, port, currency = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 cfg = {
     "endpoint": domain,
     "port": port,
     "dns": "1.1.1.1, 8.8.8.8",
     "allowed_ips": "0.0.0.0/0",
     "mtu": 1280,
+    "currency": currency,
 }
 if os.path.exists(path):
     try:
@@ -176,6 +192,7 @@ if os.path.exists(path):
         pass
 cfg["endpoint"] = domain
 cfg["port"] = port
+cfg["currency"] = currency
 tmp = path + ".tmp"
 with open(tmp, "w", encoding="utf-8") as handle:
     json.dump(cfg, handle, indent=2)

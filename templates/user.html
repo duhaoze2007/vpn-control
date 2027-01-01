@@ -12,7 +12,7 @@
     </div>
     <div class="top-actions">
       {% if user.billable %}
-      <span class="pill {{ 'off' if suspended else '' }}"><i></i>余额 ¥{{ balance_display }}</span>
+      <span class="pill {{ 'off' if suspended else '' }}"><i></i>余额 {{ cfg.currency }}{{ balance_display }}</span>
       {% else %}
       <span class="pill"><i></i>余额 <span class="infinity" title="不计费，无限余额">∞</span></span>
       {% endif %}
@@ -82,7 +82,7 @@
   <section class="card" id="account">
     <div class="card-head">
       <h2>账号</h2>
-      <span class="hint">真名：{{ user.real_name }} · 用户名：{{ user.username }} · 余额：{% if user.billable %}¥{{ balance_display }}{% else %}<span class="infinity">∞</span>{% endif %}</span>
+      <span class="hint">真名：{{ user.real_name }} · 用户名：{{ user.username }} · 余额：{% if user.billable %}{{ cfg.currency }}{{ balance_display }}{% else %}<span class="infinity">∞</span>{% endif %}</span>
     </div>
     <form method="post" action="{{ url_for('user_change_password') }}" class="grid-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

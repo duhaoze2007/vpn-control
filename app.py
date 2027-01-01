@@ -68,6 +68,7 @@ DEFAULT_CONFIG = {
     "dns": "1.1.1.1, 8.8.8.8",
     "allowed_ips": "0.0.0.0/0",
     "mtu": 1280,
+    "currency": "¥",
 }
 
 # 官方安装包（下载到 /opt/vpn-admin/downloads，来源 wireguard.com）
@@ -1140,6 +1141,13 @@ def validate_allowed_ips(value: str) -> None:
             raise ValueError(f"AllowedIPs {part} 不是合法网段") from exc
 
 
+def validate_currency(value: str) -> None:
+    if not value:
+        raise ValueError("计费货币符号不能为空")
+    if len(value) > 8 or any(ch in value for ch in "\r\n\t"):
+        raise ValueError("计费货币符号格式不正确（1-8 个字符）")
+
+
 # ───────────────────────────── flask app ─────────────────────────────
 
 ensure_initialized()
@@ -1522,8 +1530,9 @@ def user_billing_route(name: str):
 def user_topup_route(name: str):
     try:
         result = top_up_user(name, request.form.get("amount") or "")
+        currency = load_config().get("currency", "¥")
         flash(
-            f"已为用户 {name} 增加 ¥{result['amount']}，当前余额 ¥{format_balance(result['balance'])}。",
+            f"已为用户 {name} 增加 {currency}{result['amount']}，当前余额 {currency}{format_balance(result['balance'])}。",
             "ok",
         )
     except Exception as exc:  # noqa: BLE001
@@ -1576,13 +1585,14 @@ def user_delete_route(name: str):
 def update_price_route():
     try:
         changed, value = update_price(request.form.get("price") or "")
+        currency = load_config().get("currency", "¥")
         if changed:
             flash(
-                f"价格已更新为 ¥{value} / 100 MB；之前的流量仍按旧价计费。",
+                f"价格已更新为 {currency}{value} / 100 MB；之前的流量仍按旧价计费。",
                 "ok",
             )
         else:
-            flash(f"价格未变化（当前 ¥{value} / 100 MB）。", "ok")
+            flash(f"价格未变化（当前 {currency}{value} / 100 MB）。", "ok")
     except Exception as exc:  # noqa: BLE001
         flash(f"改价失败：{exc}", "error")
     return redirect(url_for("index") + "#billing")
@@ -1756,10 +1766,17 @@ def update_settings():
     endpoint = (request.form.get("endpoint") or "").strip().lower()
     dns = (request.form.get("dns") or "").strip()
     allowed_ips = (request.form.get("allowed_ips") or "").strip()
+    currency_field = request.form.get("currency")
+    currency = (
+        currency_field
+        if currency_field is not None
+        else load_config().get("currency", "¥")
+    ).strip()
     try:
         validate_endpoint(endpoint)
         validate_dns(dns)
         validate_allowed_ips(allowed_ips)
+        validate_currency(currency)
     except ValueError as exc:
         flash(f"设置未保存：{exc}", "error")
         return redirect(url_for("index") + "#settings")
@@ -1768,9 +1785,10 @@ def update_settings():
         cfg["endpoint"] = endpoint
         cfg["dns"] = dns
         cfg["allowed_ips"] = allowed_ips
+        cfg["currency"] = currency
         save_config(cfg)
         sync_client_files(load_clients())
-    flash("设置已保存。已有设备需要重新导出并导入配置才会生效。", "ok")
+    flash("设置已保存。Endpoint/DNS/AllowedIPs 变更需重新导出并导入设备配置；计费货币符号立即生效。", "ok")
     return redirect(url_for("index") + "#settings")
 
 

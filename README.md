@@ -8,7 +8,7 @@ A self-hosted WireGuard management panel with a user portal, prepaid balance, us
 
 - **Web admin panel** — create/delete WireGuard clients, download `.conf` files, show QR codes, view online/last-handshake/traffic status, and manage global settings (endpoint, DNS, AllowedIPs, MTU, WireGuard restart).
 - **User portal** (`/user`) — users log in with a username and password. On first login they activate with a username and one-time activation code, set their own password, and enter their real name. The portal shows all devices assigned to the account with QR codes and config downloads, client downloads, balance, and password change.
-- **Usage metering and balance** — traffic is measured as per-peer `rx + tx` in 10-second samples. Default price is **1.00 CNY per 100 MB** (100 × 1024 × 1024 bytes), adjustable from the admin panel. Price changes create new billing periods: traffic before the change is charged at the old price and traffic after it at the new price. The admin can top up any user's balance.
+- **Usage metering and balance** — traffic is measured as per-peer `rx + tx` in 10-second samples. Default price is **1.00 per 100 MB** (100 × 1024 × 1024 bytes); the currency symbol defaults to **¥** and is configurable in Admin → Global settings or with `install.sh --currency` (e.g. `$`, `€`, `RM`, `USD`). Changing the symbol only changes display; existing values are not converted. Price changes create new billing periods: traffic before the change is charged at the old price and traffic after it at the new price. The admin can top up any user's balance.
 - **Access restrictions** — disable a device or an account at any time, or toggle automatic restriction when a billable user's balance reaches zero. Restricted devices keep their WireGuard peer and existing config (no need to reissue configs); other forwarded traffic is dropped and DNS/HTTP traffic is redirected to a notice page.
 - **Captive portal page** — a small HTTP/DNS service serves a dark-themed notice page with reason-specific text:
   - Device disabled: “Your device has been disabled. Please contact the administrator.”
@@ -36,7 +36,7 @@ sudo bash install.sh --domain vpn.example.com
 Replace `vpn.example.com` with your own domain. Optional flags:
 
 ```bash
-sudo bash install.sh --domain vpn.example.com --port 51820 --lang en
+sudo bash install.sh --domain vpn.example.com --port 51820 --currency '$' --lang en
 ```
 
 The installer:
@@ -64,12 +64,12 @@ DNS and cloud firewall changes may take a short while; the first TLS certificate
 2. In **Clients**, create a WireGuard client for each device and assign it to a user via the owner dropdown.
 3. In **Users**, create a user (the system generates a 10-digit activation code) and choose whether the user is billed. Give the username + activation code to the user.
 4. The user visits `/user`, completes first activation (sets password + real name), then sees QR codes and `.conf` downloads for their devices.
-5. In **Billing**, set the price (CNY / 100 MB) and add balance to users. Turn on **auto restriction** if you want billable users with balance ≤ 0 to be placed behind the notice page. Use **Disable device** / **Disable account** in the respective tables for manual restrictions.
+5. In **Billing**, set the price (per 100 MB) and add balance to users. The currency symbol can be changed in **Global settings**. Turn on **auto restriction** if you want billable users with balance ≤ 0 to be placed behind the notice page. Use **Disable device** / **Disable account** in the respective tables for manual restrictions.
 6. A non-billable user (`Billing` off) is treated as unlimited (gold ∞), never charged, and not restricted for balance. Account/device disable still applies.
 
 ### How metering and restrictions work
 
-- Every 10 seconds `vpn-admin` reads `wg show wg0 dump`, records the byte delta per peer into the current price period, and deducts `delta / UNIT_BYTES × price` from the balance at 0.000001 CNY precision for billable users.
+- Every 10 seconds `vpn-admin` reads `wg show wg0 dump`, records the byte delta per peer into the current price period, and deducts `delta / UNIT_BYTES × price` from the balance at 0.000001 currency-unit precision for billable users.
 - Price periods are stored in `/etc/vpn-admin/usage.json`. Existing periods keep their original price when the price changes.
 - For a restricted device, iptables chain `VPN_PORTAL_FILTER` drops forwarded traffic from that device's tunnel IP, while `VPN_PORTAL_NAT` redirects UDP/TCP port 53 to `10.66.66.1:5354` and TCP 80/443 to `10.66.66.1:8096`.
 - `portal.py` (service `vpn-portal.service`) answers all DNS A queries with `10.66.66.1` and serves the notice page. Paths other than `/` return HTTP 302 to `http://10.66.66.1/`, which can trigger the operating system's captive-portal prompt.
@@ -122,7 +122,7 @@ Back up `/etc/vpn-admin/` and `/etc/wireguard/` together (they contain private k
 
 - **网页管理端** — 创建/删除 WireGuard 客户端、下载 `.conf`、查看二维码、查看在线/最近握手/流量状态，以及全局设置（Endpoint、DNS、AllowedIPs、MTU、重启 WireGuard）。
 - **用户端**（`/user`）— 用户用用户名和密码登录；首次通过「用户名 + 激活码」自行设置密码并填写真名。登录后可看到名下所有设备的二维码和配置下载、客户端安装包下载、余额和修改密码。
-- **流量计量与余额** — 每 10 秒按 peer 的 `rx + tx` 采样计费。默认单价 **¥1.00 / 100 MB**（100 × 1024 × 1024 字节），管理页可调价；改价会开启新计费周期，之前流量按旧价、之后按新价。管理员可给任意用户充值余额。
+- **流量计量与余额** — 每 10 秒按 peer 的 `rx + tx` 采样计费。默认单价 **1.00 / 100 MB**（100 × 1024 × 1024 字节）；货币符号默认 **¥**，可在管理页「全局设置」或安装参数 `--currency` 自定义（如 `$`、`€`、`RM`、`USD`）。只改显示符号，不会换算已有数值。改价会开启新计费周期，之前流量按旧价、之后按新价。管理员可给任意用户充值余额。
 - **访问限制** — 可随时停用设备或账户；对计费用户也可开启「余额 ≤ 0 自动限制」。受限设备保留 WireGuard peer 和现有配置，**不需要重新下发配置**，其他转发流量被丢弃，DNS/HTTP 被引导到提示页。
 - **强制门户提示页** — HTTP/DNS 小服务提供深色主题提示页，按原因显示：
   - 设备停用：您的设备被停用，请联系管理员。
@@ -149,7 +149,7 @@ sudo bash install.sh --domain vpn.example.com
 把 `vpn.example.com` 换成你自己的域名。可选参数：
 
 ```bash
-sudo bash install.sh --domain vpn.example.com --port 51820 --lang zh
+sudo bash install.sh --domain vpn.example.com --port 51820 --currency '¥' --lang zh
 ```
 
 脚本会：
@@ -177,12 +177,12 @@ DNS 和云防火墙生效可能需要一点时间；DNS 生效后首次签发 TL
 2. 在「客户端」里为每台设备创建 WireGuard 客户端，并用「所属用户」下拉把它关联到用户。
 3. 在「用户管理」创建用户名（自动生成 10 位激活码），选择是否计费。把用户名和激活码交给用户。
 4. 用户打开 `/user` 完成首次激活（设置密码 + 填写真名），之后即可看到设备二维码和 `.conf` 下载。
-5. 在「计费」里设置单价（元 / 100 MB）、给用户加余额；需要时开启「余额不足自动限制」。要手动限制时在对应表格点「停用设备」或「停用账号」。
+5. 在「计费」里设置单价（每 100 MB）、给用户加余额；货币符号可在「全局设置」里修改。需要时开启「余额不足自动限制」。要手动限制时在对应表格点「停用设备」或「停用账号」。
 6. 不计费用户（关闭计费）按无限（金色 ∞）处理，不扣款也不因余额受限；但账号/设备停用仍然生效。
 
 ### 计费与限制说明
 
-- 后台每 10 秒读取 `wg show wg0 dump`，把每个 peer 的字节差记入当前价格周期；对计费用户按 `流量 / 单位字节 × 单价` 以 0.000001 元精度扣余额。
+- 后台每 10 秒读取 `wg show wg0 dump`，把每个 peer 的字节差记入当前价格周期；对计费用户按 `流量 / 单位字节 × 单价` 以 0.000001 个货币单位精度扣余额。
 - 价格周期存在 `/etc/vpn-admin/usage.json`；改价后旧周期保留原价。
 - 受限设备：iptables `VPN_PORTAL_FILTER` 丢弃该设备源 IP 的转发流量；`VPN_PORTAL_NAT` 把 UDP/TCP 53 重定向到 `10.66.66.1:5354`，把 TCP 80/443 重定向到 `10.66.66.1:8096`。
 - `portal.py`（`vpn-portal.service`）把所有 DNS A 查询回答为 `10.66.66.1`，并返回提示页；除 `/` 外的路径返回 302 到 `http://10.66.66.1/`，用于触发系统强制门户提示。
