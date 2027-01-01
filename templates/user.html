@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}设备与下载 · VPN Control{% endblock %}
+{% block body %}
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo"></span>
+      <div>
+        <div class="brand-title">VPN CONTROL</div>
+        <div class="brand-sub">wireguard · {{ user.username }}</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      {% if user.billable %}
+      <span class="pill {{ 'off' if suspended else '' }}"><i></i>余额 ¥{{ balance_display }}</span>
+      {% else %}
+      <span class="pill"><i></i>余额 <span class="infinity" title="不计费，无限余额">∞</span></span>
+      {% endif %}
+      <span class="pill on"><i></i>{{ user.real_name }}</span>
+      <form method="post" action="{{ url_for('user_logout') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-ghost" type="submit">退出</button>
+      </form>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flashes">
+      {% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  {% if account_disabled %}
+  <div class="flashes">
+    <div class="flash error">您的账户已被停用，请联系管理员。</div>
+  </div>
+  {% elif suspended %}
+  <div class="flashes">
+    <div class="flash error">余额不足，访问已受限。请先联系管理员充值；充值后会自动恢复。</div>
+  </div>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-head">
+      <h2>我的设备</h2>
+      <span class="hint">Endpoint <code class="mono">{{ cfg.endpoint }}:{{ cfg.port }}</code> · 配置仅绑定到你的账号</span>
+    </div>
+    {% if devices %}
+    <div class="dev-grid">
+      {% for d in devices %}
+      <div class="dl-card device-card">
+        <div class="dl-head">
+          <span class="dl-os mono">{{ d.name }}</span>
+          {% if d.disabled %}
+            <span class="badge warn"><i></i>设备停用</span>
+          {% elif d.online %}
+            <span class="badge on"><i></i>在线</span>
+          {% elif d.handshake %}
+            <span class="badge"><i></i>离线</span>
+          {% else %}
+            <span class="badge never"><i></i>未连接</span>
+          {% endif %}
+        </div>
+        <div class="hint">内网地址 {{ d.address }} · ↓ {{ d.rx|bytes }} / ↑ {{ d.tx|bytes }}</div>
+        <div class="qr-wrap" oncontextmenu="return false" ondragstart="return false" onselectstart="return false">
+          <img class="qr" src="{{ d.qr_data }}" alt="{{ d.name }} 的 WireGuard 配置二维码" draggable="false">
+        </div>
+        <a class="btn btn-sm" href="{{ url_for('user_device_config', name=d.name) }}">下载配置 {{ d.name }}.conf</a>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="hint" style="margin:12px 0 0">手机用 WireGuard App 扫描对应设备的二维码即可导入；二维码仅用于本页扫码，禁止拖拽或保存。二维码包含私钥，不要发给别人。</p>
+    {% else %}
+      <div class="empty">管理员还没有给你的账号分配设备；分配后这里会显示配置二维码。</div>
+    {% endif %}
+  </section>
+
+  {% include "_downloads.html" %}
+
+  <section class="card" id="account">
+    <div class="card-head">
+      <h2>账号</h2>
+      <span class="hint">真名：{{ user.real_name }} · 用户名：{{ user.username }} · 余额：{% if user.billable %}¥{{ balance_display }}{% else %}<span class="infinity">∞</span>{% endif %}</span>
+    </div>
+    <form method="post" action="{{ url_for('user_change_password') }}" class="grid-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>当前密码
+        <input type="password" name="old_password" autocomplete="current-password" required>
+      </label>
+      <label>新密码（至少 8 位）
+        <input type="password" name="new_password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <label>确认新密码
+        <input type="password" name="confirm_password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <div class="form-actions">
+        <button class="btn" type="submit">修改密码</button>
+      </div>
+    </form>
+  </section>
+
+  <div class="footer">VPN CONTROL · WIREGUARD · USER PORTAL</div>
+</div>
+{% endblock %}

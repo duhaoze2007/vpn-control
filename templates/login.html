@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}登录 · VPN Control{% endblock %}
+{% block body %}
+<div class="wrap" style="max-width:460px;padding-top:11vh">
+  <div class="card" style="padding:26px 24px">
+    <div class="brand" style="margin-bottom:22px">
+      <span class="logo"></span>
+      <div>
+        <div class="brand-title">VPN CONTROL</div>
+        <div class="brand-sub">wireguard · admin</div>
+      </div>
+    </div>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flashes">
+        {% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+    <form method="post" action="{{ url_for('login') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <label style="margin-bottom:14px">
+        管理密码
+        <input type="password" name="password" placeholder="输入管理员密码" autocomplete="current-password" autofocus required>
+      </label>
+      <button class="btn btn-primary" type="submit" style="width:100%;padding:11px">进入管理台</button>
+    </form>
+    <p class="hint" style="margin:16px 0 0">仅限授权访问 · 密码尝试有次数限制</p>
+  </div>
+</div>
+{% endblock %}

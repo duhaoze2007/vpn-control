@@ -1,0 +1,40 @@
+#!/usr/bin/python3
+"""Reset the VPN Control admin password. Run as root: sudo vpn-admin-passwd"""
+import getpass
+import os
+import sys
+
+sys.path.insert(0, "/opt/vpn-admin")
+import app as vpn  # noqa: E402
+
+
+def _zh() -> bool:
+    loc = (
+        os.environ.get("LC_ALL")
+        or os.environ.get("LC_MESSAGES")
+        or os.environ.get("LANG")
+        or ""
+    ).lower()
+    return loc.startswith("zh") or any(tag in loc for tag in ("_cn", "_tw", "_hk", "_sg"))
+
+
+def msg(en: str, zh: str) -> str:
+    return zh if _zh() else en
+
+
+def main() -> int:
+    first = getpass.getpass(msg("New admin password: ", "新管理密码: "))
+    second = getpass.getpass(msg("Repeat password: ", "再输一次: "))
+    if first != second:
+        print(msg("Passwords do not match.", "两次输入不一致"))
+        return 1
+    if len(first) < 8:
+        print(msg("Password must be at least 8 characters.", "密码至少 8 位"))
+        return 1
+    vpn.set_password(first)
+    print(msg("Admin password updated.", "管理员密码已更新。"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

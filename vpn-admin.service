@@ -1,0 +1,18 @@
+[Unit]
+Description=VPN Control — WireGuard management panel
+After=network.target wg-quick@wg0.service
+Wants=wg-quick@wg0.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vpn-admin
+ExecStart=/usr/bin/gunicorn --workers 1 --threads 4 --bind 127.0.0.1:8097 --access-logfile - --error-logfile - app:app
+Restart=always
+RestartSec=3
+User=root
+Environment=PYTHONUNBUFFERED=1
+Environment=VPN_ADMIN_SAMPLER=1
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
