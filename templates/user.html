@@ -7,7 +7,7 @@
       <span class="logo"></span>
       <div>
         <div class="brand-title">VPN CONTROL</div>
-        <div class="brand-sub">wireguard · {{ user.username }}</div>
+        <div class="brand-sub">xray · {{ user.username }}</div>
       </div>
     </div>
     <div class="top-actions">
@@ -47,9 +47,11 @@
   <section class="card">
     <div class="card-head">
       <h2>{{ t('My devices', '我的设备') }}</h2>
-      <span class="hint">Endpoint <code class="mono">{{ cfg.endpoint }}:{{ cfg.port }}</code> · {{ t('Configs are bound to your account only', '配置仅绑定到你的账号') }}</span>
+      <span class="hint">Xray VLESS · <code class="mono">{{ cfg.endpoint }}:443</code> · {{ t('Configs are bound to your account only', '配置仅绑定到你的账号') }}</span>
     </div>
-    {% if devices %}
+    {% if account_disabled or suspended %}
+      <div class="empty">{{ t('Your account is restricted; configs are hidden until it is restored.', '当前账号受限，配置暂不可用，请按上方提示处理。') }}</div>
+    {% elif devices %}
     <div class="dev-grid">
       {% for d in devices %}
       <div class="dl-card device-card">
@@ -57,25 +59,28 @@
           <span class="dl-os mono">{{ d.name }}</span>
           {% if d.disabled %}
             <span class="badge warn"><i></i>{{ t('Device disabled', '设备停用') }}</span>
-          {% elif d.online %}
-            <span class="badge on"><i></i>{{ t('Online', '在线') }}</span>
-          {% elif d.handshake %}
-            <span class="badge"><i></i>{{ t('Offline', '离线') }}</span>
           {% else %}
-            <span class="badge never"><i></i>{{ t('Never connected', '未连接') }}</span>
+            <span class="badge on"><i></i>Xray VLESS</span>
           {% endif %}
         </div>
-        <div class="hint">{{ t('Tunnel address', '内网地址') }} {{ d.address }} · ↓ {{ d.rx|bytes }} / ↑ {{ d.tx|bytes }}</div>
+        {% if d.disabled %}
+        <div class="empty">{{ t('This device is disabled. Please contact the administrator.', '该设备已停用，请联系管理员。') }}</div>
+        {% else %}
         <div class="qr-wrap" oncontextmenu="return false" ondragstart="return false" onselectstart="return false">
-          <img class="qr" src="{{ d.qr_data }}" alt="{{ t('WireGuard configuration QR code for', 'WireGuard 配置二维码：') }} {{ d.name }}" draggable="false">
+          <img class="qr" src="{{ d.qr_data }}" alt="{{ t('Xray VLESS configuration QR code for', 'Xray VLESS 配置二维码：') }} {{ d.name }}" draggable="false">
         </div>
-        <a class="btn btn-sm" href="{{ url_for('user_device_config', name=d.name) }}">{{ t('Download config', '下载配置') }} {{ d.name }}.conf</a>
+        <a class="btn btn-sm" href="{{ url_for('user_device_config', name=d.name) }}">{{ t('Download config', '下载配置') }} {{ d.name }}-vless.txt</a>
+        <details class="hint">
+          <summary>{{ t('Show vless:// link', '显示 vless:// 链接') }}</summary>
+          <code class="mono" style="display:block;word-break:break-all;background:rgba(10,18,34,.6);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:11px;user-select:all">{{ d.link }}</code>
+        </details>
+        {% endif %}
       </div>
       {% endfor %}
     </div>
-    <p class="hint" style="margin:12px 0 0">{{ t('Scan the device QR code with the WireGuard app to import. The QR code is for this page only; dragging and saving are disabled. It contains a private key — do not share it.', '手机用 WireGuard App 扫描对应设备的二维码即可导入；二维码仅用于本页扫码，禁止拖拽或保存。二维码包含私钥，不要发给别人。') }}</p>
+    <p class="hint" style="margin:12px 0 0">{{ t('iOS: Karing / V2Box / Streisand (free) or Shadowrocket; Android: v2rayNG; Windows / macOS: v2rayN. Scan the QR code or import the vless:// link. Only one VPN can be active at a time. QR codes and links are credentials — do not share them.', 'iOS 用 Karing / V2Box / Streisand（免费）或 Shadowrocket、Android 用 v2rayNG、Windows / macOS 用 v2rayN，扫描二维码或导入 vless:// 链接；同一时间只开一个 VPN。二维码和链接包含凭据，不要发给别人。') }}</p>
     {% else %}
-      <div class="empty">{{ t('The administrator has not assigned any devices to your account yet; QR codes will appear here after assignment.', '管理员还没有给你的账号分配设备；分配后这里会显示配置二维码。') }}</div>
+      <div class="empty">{{ t('The administrator has not assigned any devices to your account yet; configs will appear here after assignment.', '管理员还没有给你的账号分配设备；分配后这里会显示配置二维码。') }}</div>
     {% endif %}
   </section>
 
@@ -103,6 +108,6 @@
     </form>
   </section>
 
-  <div class="footer">VPN CONTROL · WIREGUARD · USER PORTAL</div>
+  <div class="footer">VPN CONTROL · XRAY VLESS · USER PORTAL</div>
 </div>
 {% endblock %}

@@ -1,44 +1,51 @@
   <section class="card" id="downloads">
     <div class="card-head">
       <h2>{{ t('Client downloads', '客户端下载') }}</h2>
-      <span class="hint">{{ t('Packages come from the official wireguard.com; Windows and Android signatures have been verified', '安装包来自官方 wireguard.com，Windows / Android 已校验签名') }}</span>
+      <span class="hint">{{ t('Xray VLESS configs work on all platforms; packages come from official GitHub releases and signatures have been verified', 'Xray VLESS 配置四端通用；安装包来自官方 GitHub 发布，已校验签名') }}</span>
     </div>
     <div class="dl-grid">
       <div class="dl-card">
-        <div class="dl-head"><span class="dl-os">Windows</span><span class="hint">10 / 11</span></div>
-        {% if downloads.get('windows-installer') %}
-        <div class="hint">{{ t(downloads['windows-installer'].note_en, downloads['windows-installer'].note_zh) }}</div>
-        <a class="btn btn-primary btn-sm" href="{{ url_for('download', slug='windows-installer') }}">{{ t('Download official installer (.exe)', '下载官方安装器 (.exe)') }} · {{ downloads['windows-installer'].size|bytes }}</a>
+        <div class="dl-head"><span class="dl-os">Windows</span><span class="hint">10 / 11 x64</span></div>
+        <div class="hint">{{ t('v2rayN 7.25.6 portable build (includes Xray / sing-box cores)', 'v2rayN 7.25.6 便携版，含 Xray / sing-box 内核') }}</div>
+        {% if downloads.get('v2rayn-windows') %}
+        <a class="btn btn-primary btn-sm" href="{{ url_for('download', slug='v2rayn-windows') }}">{{ t('Download v2rayN', '下载 v2rayN') }} · {{ downloads['v2rayn-windows'].size|bytes }}</a>
         {% endif %}
+        <div class="dl-links"><span class="hint">{{ t('Unzip, run v2rayN.exe, then import a device vless:// link or scan its QR code', '解压后运行 v2rayN.exe，导入上方设备的 vless:// 链接或扫码') }}</span></div>
+      </div>
+      <div class="dl-card">
+        <div class="dl-head"><span class="dl-os">macOS</span><span class="hint">13.6+</span></div>
+        <div class="hint">{{ t('v2rayN 7.25.6, unsigned; if macOS says it is damaged, run xattr -cr /Applications/v2rayN.app', 'v2rayN 7.25.6，未签名；首次打开若提示已损坏，执行 xattr -cr /Applications/v2rayN.app') }}</div>
         <div class="dl-links">
-          <span class="hint">MSI：</span>
-          {% for slug, label in [('windows-amd64', 'x64'), ('windows-arm64', 'ARM64'), ('windows-x86', 'x86')] %}
-            {% if downloads.get(slug) %}<a href="{{ url_for('download', slug=slug) }}">{{ label }}</a>{% endif %}
-          {% endfor %}
+          {% if downloads.get('v2rayn-macos-arm64') %}<a href="{{ url_for('download', slug='v2rayn-macos-arm64') }}">{{ t('Apple silicon (.dmg)', 'Apple 芯片 (.dmg)') }}</a>{% endif %}
+          {% if downloads.get('v2rayn-macos-x64') %}<a href="{{ url_for('download', slug='v2rayn-macos-x64') }}">{{ t('Intel (.dmg)', 'Intel (.dmg)') }}</a>{% endif %}
         </div>
       </div>
       <div class="dl-card">
-        <div class="dl-head"><span class="dl-os">macOS</span><span class="hint">14+</span></div>
-        <div class="hint">{{ t('macOS is distributed only through the Mac App Store; there is no standalone installer', '官方只通过 Mac App Store 分发，没有独立安装包') }}</div>
-        <a class="btn btn-primary btn-sm" href="https://apps.apple.com/app/wireguard/id1451685025" target="_blank" rel="noopener">{{ t('Open the Mac App Store', '前往 Mac App Store') }} ↗</a>
-      </div>
-      <div class="dl-card">
-        <div class="dl-head"><span class="dl-os">Android</span><span class="hint">10+</span></div>
-        {% if downloads.get('android-apk') %}
-        <div class="hint">{{ t(downloads['android-apk'].note_en, downloads['android-apk'].note_zh) }}</div>
-        <a class="btn btn-primary btn-sm" href="{{ url_for('download', slug='android-apk') }}">{{ t('Download APK', '下载 APK') }} · {{ downloads['android-apk'].size|bytes }}</a>
+        <div class="dl-head"><span class="dl-os">Android</span><span class="hint">8+</span></div>
+        {% if downloads.get('v2rayng-android') %}
+        <div class="hint">{{ t('v2rayNG 2.3.15 universal build; APK signature verified', 'v2rayNG 2.3.15 通用架构，APK 签名已校验') }}</div>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('download', slug='v2rayng-android') }}">{{ t('Download APK', '下载 APK') }} · {{ downloads['v2rayng-android'].size|bytes }}</a>
         {% endif %}
-        <div class="dl-links"><a href="https://play.google.com/store/apps/details?id=com.wireguard.android" target="_blank" rel="noopener">Google Play ↗</a></div>
+        <div class="dl-links"><span class="hint">{{ t('Import the device QR code or vless:// link', '导入设备二维码或 vless:// 链接') }}</span></div>
       </div>
       <div class="dl-card">
-        <div class="dl-head"><span class="dl-os">iOS</span><span class="hint">16+</span></div>
-        <div class="hint">{{ t('Install from the App Store, then import a config with the QR code from above', 'App Store 安装后，用上方客户端的二维码导入配置') }}</div>
-        <a class="btn btn-primary btn-sm" href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">{{ t('Open the App Store', '前往 App Store') }} ↗</a>
+        <div class="dl-head"><span class="dl-os">iOS</span><span class="hint">15+</span></div>
+        <div class="hint">{{ t('Free: Karing / V2Box / Streisand; paid: Shadowrocket. Import a device QR code or vless:// link', '免费：Karing / V2Box / Streisand；付费：Shadowrocket。导入上方设备二维码或 vless:// 链接') }}</div>
+        <div class="dl-links">
+          <a href="https://apps.apple.com/app/karing/id6472431552" target="_blank" rel="noopener">Karing ↗</a>
+          <a href="https://apps.apple.com/app/v2box-v2ray-client/id6446814690" target="_blank" rel="noopener">V2Box ↗</a>
+          <a href="https://apps.apple.com/app/streisand/id6450534064" target="_blank" rel="noopener">Streisand ↗</a>
+        </div>
+        <div class="dl-links">
+          <a href="https://apps.apple.com/app/shadowrocket/id932747118" target="_blank" rel="noopener">Shadowrocket ↗</a>
+        </div>
+        <div class="hint">{{ t('Free apps do not require a payment method; if an app is missing from your App Store region, use an Apple ID from another region.', '免费应用不需要绑定支付方式；若当前 App Store 区搜不到，需换外区 Apple ID。') }}</div>
       </div>
     </div>
     <div class="dl-foot">
       {% if downloads.get('checksums') %}<a class="hint" href="{{ url_for('download', slug='checksums') }}">{{ t('SHA-256 checksums', 'SHA-256 校验值') }}</a>{% endif %}
       <span class="hint">·</span>
-      <a class="hint" href="https://www.wireguard.com/install/" target="_blank" rel="noopener">{{ t('Official download page', '官方下载页') }} ↗</a>
+      <a class="hint" href="https://github.com/2dust/v2rayN/releases" target="_blank" rel="noopener">{{ t('v2rayN releases', 'v2rayN 发布页') }} ↗</a>
+      <a class="hint" href="https://github.com/2dust/v2rayNG/releases" target="_blank" rel="noopener">{{ t('v2rayNG releases', 'v2rayNG 发布页') }} ↗</a>
     </div>
   </section>

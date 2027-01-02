@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""VPN Control - a small self-hosted WireGuard management panel.
+"""VPN Control - a small self-hosted Xray VLESS management panel.
 
-Runs behind Caddy on 127.0.0.1:8097. Manages /etc/wireguard/wg0.conf and
-/etc/vpn-admin/*.json. Single-user, password protected.
+Runs behind Caddy on 127.0.0.1:8097. Manages per-device Xray VLESS
+credentials in /etc/xray/config.json and billing in /etc/vpn-admin/*.json.
+Single-user, password protected.
 """
 from __future__ import annotations
 
 import base64
+import grp
 import hashlib
 import hmac
 import io
@@ -20,6 +22,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
+import uuid
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from datetime import timedelta
 from functools import wraps
@@ -40,13 +44,11 @@ from flask import (
     url_for,
 )
 
-WG_IFACE = "wg0"
-WG_DIR = Path("/etc/wireguard")
-WG_CONF = WG_DIR / "wg0.conf"
-SERVER_KEY = WG_DIR / "server.key"
-CLIENTS_DIR = WG_DIR / "clients"
 DOWNLOADS_DIR = Path("/opt/vpn-admin/downloads")
 STATIC_DIR = Path("/opt/vpn-admin/static")
+XRAY_CONFIG_FILE = Path("/etc/xray/config.json")
+XRAY_BIN = "/opt/xray/xray"
+XRAY_API_SERVER = "127.0.0.1:10085"
 
 DATA_DIR = Path("/etc/vpn-admin")
 CONFIG_FILE = DATA_DIR / "config.json"
@@ -60,64 +62,50 @@ USAGE_FILE = DATA_DIR / "usage.json"
 UNIT_BYTES = 100 * 1024 * 1024  # 计费单位：100 MB（1024 进制）
 DEFAULT_PRICE = "1.00"          # 元 / 100 MB
 BALANCE_QUANT = Decimal("0.000001")  # 余额内部精度：0.000001 元
-PORTAL_DNS_PORT = 5354          # 受限客户端 DNS 重定向到本机 127.0.0.1:5354
-PORTAL_HTTP_PORT = 8096         # 受限客户端 HTTP(S) 重定向到本机 127.0.0.1:8096
 
 DEFAULT_CONFIG = {
     "endpoint": "vpn.example.com",
-    "port": 51820,
-    "dns": "1.1.1.1, 8.8.8.8",
-    "allowed_ips": "0.0.0.0/0",
-    "mtu": 1280,
     "currency": "¥",
 }
 
-# 官方安装包（下载到 /opt/vpn-admin/downloads，来源 wireguard.com）
+# 客户端安装包（下载到 /opt/vpn-admin/downloads）
 DOWNLOADS = [
     {
-        "slug": "windows-installer",
-        "file": "wireguard-installer.exe",
-        "platform": "Windows",
-        "title": "官方安装器",
-        "note_en": "10 / 11 / Server; selects and verifies the right architecture automatically",
-        "note_zh": "10 / 11 / Server，自动匹配架构并校验",
-    },
-    {
-        "slug": "windows-amd64",
-        "file": "wireguard-amd64-1.1.1.msi",
+        "slug": "v2rayn-windows",
+        "file": "v2rayN-windows-64.zip",
         "platform": "Windows x64",
-        "title": "MSI 安装包",
-        "note_en": "Version 1.1.1",
-        "note_zh": "版本 1.1.1",
+        "title": "v2rayN",
+        "note_en": "v2rayN 7.25.6 portable build (includes Xray / sing-box cores)",
+        "note_zh": "v2rayN 7.25.6 便携版，含 Xray / sing-box 内核",
     },
     {
-        "slug": "windows-arm64",
-        "file": "wireguard-arm64-1.1.1.msi",
-        "platform": "Windows ARM64",
-        "title": "MSI 安装包",
-        "note_en": "Version 1.1.1",
-        "note_zh": "版本 1.1.1",
+        "slug": "v2rayn-macos-arm64",
+        "file": "v2rayN-macos-arm64.dmg",
+        "platform": "macOS Apple Silicon",
+        "title": "v2rayN",
+        "note_en": "v2rayN 7.25.6 (unsigned; run xattr -cr if macOS reports it is damaged)",
+        "note_zh": "v2rayN 7.25.6（未签名；若提示已损坏请执行 xattr -cr）",
     },
     {
-        "slug": "windows-x86",
-        "file": "wireguard-x86-1.1.1.msi",
-        "platform": "Windows x86",
-        "title": "MSI 安装包",
-        "note_en": "Version 1.1.1",
-        "note_zh": "版本 1.1.1",
+        "slug": "v2rayn-macos-x64",
+        "file": "v2rayN-macos-64.dmg",
+        "platform": "macOS Intel",
+        "title": "v2rayN",
+        "note_en": "v2rayN 7.25.6 (unsigned; run xattr -cr if macOS reports it is damaged)",
+        "note_zh": "v2rayN 7.25.6（未签名；若提示已损坏请执行 xattr -cr）",
     },
     {
-        "slug": "android-apk",
-        "file": "com.wireguard.android-1.0.20260315.apk",
+        "slug": "v2rayng-android",
+        "file": "v2rayNG_2.3.15_universal.apk",
         "platform": "Android",
-        "title": "官方 APK",
-        "note_en": "Version 1.0.20260315; signature verified",
-        "note_zh": "版本 1.0.20260315，签名已校验",
+        "title": "v2rayNG",
+        "note_en": "v2rayNG 2.3.15 universal build; signature verified",
+        "note_zh": "v2rayNG 2.3.15 通用架构，签名已校验",
     },
     {
         "slug": "checksums",
         "file": "SHA256SUMS",
-        "platform": "校验值",
+        "platform": "Checksums",
         "title": "SHA256SUMS",
         "note_en": "SHA-256 checksums for all packages",
         "note_zh": "全部安装包的 SHA-256",
@@ -227,8 +215,6 @@ def set_password(password: str) -> None:
 
 
 def ensure_initialized() -> None:
-    WG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    CLIENTS_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not CONFIG_FILE.exists():
         _atomic_write(CONFIG_FILE, json.dumps(DEFAULT_CONFIG, indent=2) + "\n")
@@ -244,12 +230,22 @@ def ensure_initialized() -> None:
         _atomic_write(USERS_FILE, json.dumps({"users": {}}, indent=2) + "\n")
     if not USAGE_FILE.exists():
         initial_state = {
-            "peers": {},
+            "xray_peers": {},
             "periods": [{"start": int(time.time()), "price": DEFAULT_PRICE}],
             "usage": {},
             "auto_disconnect": False,
         }
         _atomic_write(USAGE_FILE, json.dumps(initial_state, indent=2) + "\n")
+    # Upgrade path: older releases stored WireGuard-only devices. Give every
+    # existing device an Xray UUID exactly once so it appears in the new config.
+    clients = load_clients()
+    clients_changed = False
+    for client in clients:
+        if not client.get("xray_uuid"):
+            client["xray_uuid"] = str(uuid.uuid4())
+            clients_changed = True
+    if clients_changed:
+        save_clients(clients)
 
 
 # ───────────────────────────── users ─────────────────────────────
@@ -353,6 +349,7 @@ def activate_user(username: str, code: str, password: str, real_name: str) -> di
         user["activated"] = True
         user["activation_code"] = ""
         save_users(users)
+        _best_effort_refresh()
         return user
 
 
@@ -387,7 +384,16 @@ def reset_user_activation(username: str) -> dict:
                 "activation_code": _new_activation_code(),
             }
         )
+        clients = load_clients()
+        clients_changed = False
+        for client in clients:
+            if client.get("owner") == name:
+                client["xray_uuid"] = str(uuid.uuid4())
+                clients_changed = True
+        if clients_changed:
+            save_clients(clients)
         save_users(users)
+        _best_effort_refresh()
         return user
 
 
@@ -451,7 +457,7 @@ def set_client_disabled(client_name: str, disabled: bool) -> None:
         _best_effort_refresh()
 
 
-# ───────────────────────────── wireguard ─────────────────────────────
+# ───────────────────────────── clients / config ─────────────────────────────
 
 
 def load_config() -> dict:
@@ -459,7 +465,6 @@ def load_config() -> dict:
     stored = _read_json(CONFIG_FILE, {})
     if isinstance(stored, dict):
         cfg.update(stored)
-    cfg["port"] = int(cfg["port"])
     return cfg
 
 
@@ -484,101 +489,6 @@ def find_client(name: str) -> dict | None:
     return None
 
 
-def server_private_key() -> str:
-    return SERVER_KEY.read_text(encoding="utf-8").strip()
-
-
-def server_public_key() -> str:
-    return _run(["wg", "pubkey"], input_text=server_private_key()).strip()
-
-
-def client_config_text(client: dict, cfg: dict | None = None) -> str:
-    cfg = cfg or load_config()
-    lines = [
-        "[Interface]",
-        f"PrivateKey = {client['private_key']}",
-        f"Address = {client['address']}/32",
-    ]
-    mtu = int(cfg.get("mtu") or 0)
-    if mtu > 0:
-        lines.append(f"MTU = {mtu}")
-    dns = str(cfg.get("dns", "")).strip()
-    if dns:
-        lines.append(f"DNS = {dns}")
-    lines += [
-        "",
-        "[Peer]",
-        f"PublicKey = {server_public_key()}",
-        f"Endpoint = {cfg['endpoint']}:{cfg['port']}",
-        f"AllowedIPs = {cfg['allowed_ips']}",
-        "PersistentKeepalive = 25",
-        "",
-    ]
-    return "\n".join(lines)
-
-
-def write_server_config(clients: list[dict]) -> None:
-    cfg = load_config()
-    lines = [
-        "[Interface]",
-        "Address = 10.66.66.1/24",
-        f"ListenPort = {cfg['port']}",
-        f"PrivateKey = {server_private_key()}",
-        "MTU = 1420",
-        "",
-    ]
-    for client in clients:
-        lines += [
-            "[Peer]",
-            f"# name: {client['name']}",
-            f"PublicKey = {client['public_key']}",
-            f"AllowedIPs = {client['address']}/32",
-            "",
-        ]
-    _atomic_write(WG_CONF, "\n".join(lines))
-
-
-def sync_client_files(clients: list[dict]) -> None:
-    cfg = load_config()
-    wanted = set()
-    for client in clients:
-        filename = f"{client['name']}.conf"
-        wanted.add(filename)
-        _atomic_write(CLIENTS_DIR / filename, client_config_text(client, cfg))
-    for path in CLIENTS_DIR.glob("*.conf"):
-        if path.name not in wanted:
-            try:
-                path.unlink()
-            except FileNotFoundError:
-                pass
-
-
-def wg_apply() -> None:
-    if subprocess.run(["wg", "show", WG_IFACE], capture_output=True).returncode != 0:
-        _run(["systemctl", "start", "wg-quick@wg0"], timeout=25)
-    stripped = _run(["wg-quick", "strip", WG_IFACE])
-    fd, tmp = tempfile.mkstemp(prefix="vpn-wg-", suffix=".conf")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(stripped)
-        os.chmod(tmp, 0o600)
-        _run(["wg", "syncconf", WG_IFACE, tmp])
-    finally:
-        try:
-            os.unlink(tmp)
-        except FileNotFoundError:
-            pass
-
-
-def _next_address(clients: list[dict]) -> str:
-    used = {client.get("address") for client in clients}
-    for last in range(2, 255):
-        address = f"10.66.66.{last}"
-        if address not in used:
-            return address
-    raise ValueError(_t("Address pool is full (max 253 clients).", "地址池已满（最多 253 个客户端）"))
-
-
 def add_client(name: str) -> dict:
     name = (name or "").strip()
     if not NAME_RE.match(name):
@@ -590,39 +500,20 @@ def add_client(name: str) -> dict:
         clients = load_clients()
         if any(client.get("name", "").lower() == name.lower() for client in clients):
             raise ValueError(_t("A client with this name already exists.", "已存在同名客户端"))
-        address = _next_address(clients)
-        private_key = _run(["wg", "genkey"]).strip()
-        public_key = _run(["wg", "pubkey"], input_text=private_key).strip()
         client = {
             "name": name,
-            "address": address,
-            "private_key": private_key,
-            "public_key": public_key,
+            "xray_uuid": str(uuid.uuid4()),
             "created": int(time.time()),
             "owner": "",
             "disabled": False,
         }
-        old_clients = [dict(item) for item in clients]
-        old_conf = WG_CONF.read_text(encoding="utf-8") if WG_CONF.exists() else None
         clients.append(client)
         save_clients(clients)
-        try:
-            write_server_config(clients)
-            sync_client_files(clients)
-            wg_apply()
-        except Exception:
-            save_clients(old_clients)
-            if old_conf is not None:
-                _atomic_write(WG_CONF, old_conf)
-            try:
-                wg_apply()
-            except Exception:
-                pass
-            raise
         try:
             sample_usage()
         except Exception:
             pass
+        _best_effort_refresh()
         return client
 
 
@@ -636,49 +527,242 @@ def delete_client(name: str) -> None:
         target = next((c for c in clients if c.get("name") == name), None)
         if not target:
             raise ValueError(_t("Client not found.", "客户端不存在"))
-        old_clients = [dict(item) for item in clients]
-        old_conf = WG_CONF.read_text(encoding="utf-8") if WG_CONF.exists() else None
         remaining = [c for c in clients if c.get("name") != name]
         save_clients(remaining)
         try:
-            write_server_config(remaining)
-            sync_client_files(remaining)
-            wg_apply()
+            state = load_usage_state()
+            if name in state.get("xray_peers", {}):
+                del state["xray_peers"][name]
+                save_usage_state(state)
         except Exception:
-            save_clients(old_clients)
-            if old_conf is not None:
-                _atomic_write(WG_CONF, old_conf)
-            try:
-                wg_apply()
-            except Exception:
-                pass
-            raise
+            pass
         _best_effort_refresh()
 
 
-def wg_runtime() -> dict:
+def service_active(name: str) -> bool:
     try:
-        output = _run(["wg", "show", WG_IFACE, "dump"])
-    except RuntimeError as exc:
-        return {"up": False, "error": str(exc), "listen_port": None, "peers": {}}
-    lines = [line for line in output.splitlines() if line.strip()]
-    if not lines:
-        return {"up": False, "error": "no interface", "listen_port": None, "peers": {}}
-    iface = lines[0].split("\t")
-    listen_port = iface[2] if len(iface) > 2 else ""
-    peers: dict[str, dict] = {}
-    for line in lines[1:]:
-        fields = line.split("\t")
-        if len(fields) < 8:
+        return subprocess.run(
+            ["systemctl", "is-active", "--quiet", name],
+            capture_output=True,
+            timeout=5,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _new_xray_path() -> str:
+    return "/ws-" + secrets.token_hex(12)
+
+
+def xray_ws_path() -> str | None:
+    try:
+        data = json.loads(XRAY_CONFIG_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    for inbound in data.get("inbounds") or []:
+        if not isinstance(inbound, dict) or inbound.get("protocol") != "vless":
             continue
-        peers[fields[0]] = {
-            "endpoint": "" if fields[2] == "(none)" else fields[2],
-            "allowed_ips": fields[3],
-            "handshake": int(fields[4] or 0),
-            "rx": int(fields[5] or 0),
-            "tx": int(fields[6] or 0),
-        }
-    return {"up": True, "error": "", "listen_port": listen_port, "peers": peers}
+        stream = inbound.get("streamSettings") or {}
+        ws = stream.get("wsSettings") or {}
+        path = ws.get("path")
+        if isinstance(path, str) and path.startswith("/"):
+            return path
+    return None
+
+
+def xray_client_uri(client: dict, path: str | None = None) -> str | None:
+    uid = str(client.get("xray_uuid") or "").strip()
+    if not uid:
+        return None
+    path = path or xray_ws_path()
+    if not path:
+        return None
+    host = (load_config().get("endpoint") or "vpn.example.com").strip()
+    query = urllib.parse.urlencode(
+        {
+            "encryption": "none",
+            "security": "tls",
+            "sni": host,
+            "type": "ws",
+            "host": host,
+            "path": path,
+        },
+        quote_via=urllib.parse.quote,
+    )
+    name = urllib.parse.quote(str(client.get("name") or "vpn"), safe="")
+    return f"vless://{uid}@{host}:443?{query}#{name}"
+
+
+def xray_client_eligible(client: dict, users: dict, state: dict) -> bool:
+    if client.get("disabled"):
+        return False
+    owner = normalize_username(client.get("owner") or "")
+    user = users.get(owner)
+    if not user or not user.get("activated") or user.get("disabled"):
+        return False
+    return not user_is_suspended(owner, users, state)
+
+
+def _build_xray_config(
+    clients: list[dict], users: dict, state: dict, path: str
+) -> str:
+    vless_clients = []
+    for client in sorted(clients, key=lambda item: str(item.get("name", ""))):
+        uid = str(client.get("xray_uuid") or "").strip()
+        if not uid or not xray_client_eligible(client, users, state):
+            continue
+        vless_clients.append({"id": uid, "email": str(client.get("name", ""))})
+    cfg = {
+        "log": {"loglevel": "warning"},
+        "dns": {"servers": ["1.1.1.1", "8.8.8.8"]},
+        "stats": {},
+        "api": {"tag": "api", "services": ["StatsService"]},
+        "policy": {
+            "levels": {
+                "0": {"statsUserUplink": True, "statsUserDownlink": True}
+            }
+        },
+        "inbounds": [
+            {
+                "listen": "127.0.0.1",
+                "port": 10000,
+                "protocol": "vless",
+                "settings": {"clients": vless_clients, "decryption": "none"},
+                "streamSettings": {
+                    "network": "ws",
+                    "wsSettings": {"path": path},
+                },
+            },
+            {
+                "listen": "127.0.0.1",
+                "port": 10085,
+                "protocol": "dokodemo-door",
+                "settings": {"address": "127.0.0.1"},
+                "tag": "api",
+            },
+        ],
+        "outbounds": [
+            {"protocol": "freedom", "settings": {"domainStrategy": "UseIPv4"}}
+        ],
+        "routing": {
+            "rules": [
+                {"type": "field", "inboundTag": ["api"], "outboundTag": "api"}
+            ]
+        },
+    }
+    return json.dumps(cfg, indent=2) + "\n"
+
+
+def _atomic_write_xray(text: str) -> None:
+    path = XRAY_CONFIG_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(
+        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, 0o640)
+        try:
+            gid = grp.getgrnam("xray").gr_gid
+        except KeyError:
+            gid = 0
+        os.chown(tmp, 0, gid)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def sync_xray_config() -> None:
+    """Sync device credentials into /etc/xray/config.json; restart Xray only on change."""
+    with LOCK:
+        clients = load_clients()
+        users = load_users()
+        state = load_usage_state()
+        path = xray_ws_path() or _new_xray_path()
+        desired = _build_xray_config(clients, users, state, path)
+        try:
+            current = XRAY_CONFIG_FILE.read_text(encoding="utf-8")
+        except OSError:
+            current = None
+        if current == desired:
+            return
+        fd, tmp = tempfile.mkstemp(prefix="xray-test-", suffix=".json")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(desired)
+            _run([XRAY_BIN, "run", "-test", "-c", tmp], timeout=30)
+        finally:
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
+        _atomic_write_xray(desired)
+        result = subprocess.run(
+            ["systemctl", "restart", "xray"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if result.returncode != 0:
+            if current is not None:
+                try:
+                    _atomic_write_xray(current)
+                    subprocess.run(
+                        ["systemctl", "restart", "xray"],
+                        capture_output=True,
+                        timeout=30,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+            detail = result.stderr or result.stdout or "systemctl restart xray failed"
+            raise RuntimeError(detail.strip())
+
+
+def xray_stats() -> dict[str, dict]:
+    result = subprocess.run(
+        [
+            XRAY_BIN,
+            "api",
+            "statsquery",
+            "--server=" + XRAY_API_SERVER,
+            "-pattern",
+            "user>>>",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if result.returncode != 0:
+        detail = result.stderr or result.stdout or "statsquery failed"
+        raise RuntimeError(detail.strip())
+    try:
+        data = json.loads(result.stdout or "{}")
+    except ValueError as exc:
+        raise RuntimeError(f"statsquery output invalid: {exc}") from exc
+    stats: dict[str, dict] = {}
+    for item in data.get("stat") or []:
+        if not isinstance(item, dict):
+            continue
+        parts = str(item.get("name") or "").split(">>>")
+        if (
+            len(parts) != 4
+            or parts[0] != "user"
+            or parts[2] != "traffic"
+            or parts[3] not in ("uplink", "downlink")
+        ):
+            continue
+        email = parts[1]
+        value = int(item.get("value") or 0)
+        entry = stats.setdefault(email, {"rx": 0, "tx": 0})
+        entry["rx" if parts[3] == "uplink" else "tx"] += value
+    return stats
 
 
 # ───────────────────────────── usage / billing ─────────────────────────────
@@ -688,16 +772,16 @@ def load_usage_state() -> dict:
     state = _read_json(USAGE_FILE, None)
     if not isinstance(state, dict):
         state = {
-            "peers": {},
+            "xray_peers": {},
             "periods": [{"start": int(time.time()), "price": DEFAULT_PRICE}],
             "usage": {},
         }
         save_usage_state(state)
         return state
-    if not isinstance(state.get("peers"), dict):
-        state["peers"] = {}
     if not isinstance(state.get("usage"), dict):
         state["usage"] = {}
+    if not isinstance(state.get("xray_peers"), dict):
+        state["xray_peers"] = {}
     periods = state.get("periods")
     if not isinstance(periods, list) or not periods:
         state["periods"] = [{"start": int(time.time()), "price": DEFAULT_PRICE}]
@@ -710,58 +794,77 @@ def save_usage_state(state: dict) -> None:
     _atomic_write(USAGE_FILE, json.dumps(state, indent=2) + "\n")
 
 
+def _book_usage_delta(
+    state: dict,
+    users: dict,
+    owner: str | None,
+    delta: int,
+    period: str,
+    price: Decimal,
+) -> bool:
+    """Record a byte delta for a user and deduct the current price from their balance."""
+    if delta <= 0 or not owner:
+        return False
+    user = users.get(owner)
+    if not user or not user.get("billable"):
+        return False
+    per_user = state["usage"].setdefault(owner, {})
+    per_user[period] = int(per_user.get(period, 0)) + delta
+    cost = (
+        _dec(delta) / _dec(UNIT_BYTES) * price
+    ).quantize(BALANCE_QUANT, rounding=ROUND_HALF_UP)
+    user["balance"] = f"{get_balance(user) - cost:.6f}"
+    return True
+
+
 def sample_usage() -> None:
-    """Account WireGuard byte counters, deduct balances, sync portal firewall rules."""
+    """Account Xray byte counters, deduct balances, sync Xray config."""
     with LOCK:
         state = load_usage_state()
         users = load_users()
         clients = load_clients()
-        runtime = wg_runtime()
-        if not runtime.get("up"):
-            _best_effort_refresh()
-            return
-        peers = runtime.get("peers", {})
-        owners = {client.get("public_key"): client.get("owner") for client in clients}
         current_period = str(len(state["periods"]) - 1)
         price = _dec(state["periods"][-1].get("price", DEFAULT_PRICE))
         changed = False
         users_changed = False
-        for pubkey, peer in peers.items():
-            rx = int(peer.get("rx", 0) or 0)
-            tx = int(peer.get("tx", 0) or 0)
-            prev = state["peers"].get(pubkey)
-            if not isinstance(prev, dict):
-                state["peers"][pubkey] = {"rx": rx, "tx": tx}
+        try:
+            xstats = xray_stats()
+        except Exception as exc:  # noqa: BLE001 - Xray may be restarting
+            xstats = None
+            print(f"[vpn-admin] xray stats failed: {exc}", file=sys.stderr, flush=True)
+        if xstats is not None:
+            xpeers = state.setdefault("xray_peers", {})
+            if not isinstance(xpeers, dict):
+                xpeers = {}
+                state["xray_peers"] = xpeers
+            xray_owners = {
+                str(client.get("name")): client.get("owner") for client in clients
+            }
+            for name, stat in xstats.items():
+                rx = int(stat.get("rx", 0) or 0)
+                tx = int(stat.get("tx", 0) or 0)
+                prev = xpeers.get(name)
+                if not isinstance(prev, dict):
+                    xpeers[name] = {"rx": rx, "tx": tx}
+                    changed = True
+                    continue
+                prev_rx = int(prev.get("rx", 0) or 0)
+                prev_tx = int(prev.get("tx", 0) or 0)
+                if rx == prev_rx and tx == prev_tx:
+                    continue
+                delta_rx = rx - prev_rx if rx >= prev_rx else rx
+                delta_tx = tx - prev_tx if tx >= prev_tx else tx
+                xpeers[name] = {"rx": rx, "tx": tx}
                 changed = True
-                continue
-            prev_rx = int(prev.get("rx", 0) or 0)
-            prev_tx = int(prev.get("tx", 0) or 0)
-            if rx == prev_rx and tx == prev_tx:
-                continue
-            delta_rx = rx - prev_rx if rx >= prev_rx else rx
-            delta_tx = tx - prev_tx if tx >= prev_tx else tx
-            state["peers"][pubkey] = {"rx": rx, "tx": tx}
-            changed = True
-            delta = delta_rx + delta_tx
-            owner = owners.get(pubkey)
-            if delta <= 0 or not owner:
-                continue
-            user = users.get(owner)
-            if not user or not user.get("billable"):
-                continue
-            per_user = state["usage"].setdefault(owner, {})
-            per_user[current_period] = int(per_user.get(current_period, 0)) + delta
-            cost = (
-                _dec(delta) / _dec(UNIT_BYTES) * price
-            ).quantize(BALANCE_QUANT, rounding=ROUND_HALF_UP)
-            balance = get_balance(user) - cost
-            user["balance"] = f"{balance:.6f}"
-            users_changed = True
-        live = {client.get("public_key") for client in clients}
-        for pubkey in list(state["peers"].keys()):
-            if pubkey not in live:
-                del state["peers"][pubkey]
-                changed = True
+                if _book_usage_delta(
+                    state,
+                    users,
+                    xray_owners.get(name),
+                    delta_rx + delta_tx,
+                    current_period,
+                    price,
+                ):
+                    users_changed = True
         if changed:
             save_usage_state(state)
         if users_changed:
@@ -820,146 +923,11 @@ def user_is_suspended(
     return get_balance(user) <= 0
 
 
-def client_restriction_reason(client: dict, users: dict, state: dict) -> str:
-    """返回受限原因：device / account / balance；空字符串表示放行。"""
-    if client.get("disabled"):
-        return "device"
-    owner = client.get("owner") or ""
-    user = users.get(owner)
-    if not user:
-        return ""
-    if user.get("disabled"):
-        return "account"
-    if (
-        user.get("billable")
-        and state.get("auto_disconnect", False)
-        and get_balance(user) <= 0
-    ):
-        return "balance"
-    return ""
-
-
-def _iptables(args: list[str], check: bool = False):
-    try:
-        result = subprocess.run(
-            ["iptables", *args], capture_output=True, text=True, timeout=15
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise RuntimeError(f"iptables {' '.join(args)}: {exc}") from exc
-    if check and result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip()
-        raise RuntimeError(f"iptables {' '.join(args)}: {detail or 'failed'}")
-    return result
-
-
-def restricted_client_addresses() -> list[str]:
-    users = load_users()
-    state = load_usage_state()
-    clients = load_clients()
-    addresses: set[str] = set()
-    for client in clients:
-        if client_restriction_reason(client, users, state):
-            address = client.get("address")
-            if address:
-                addresses.add(address)
-    return sorted(addresses)
-
-
-def sync_portal_rules() -> None:
-    """保持 VPN_PORTAL_FILTER / VPN_PORTAL_NAT 与当前受限设备一致。
-
-    受限设备仍保留在 wg0 里，但转发流量被 DROP；DNS/HTTP(S) 被重定向到本机门户。
-    """
-    with LOCK:
-        addresses = restricted_client_addresses()
-        _iptables(["-N", "VPN_PORTAL_FILTER"])
-        if _iptables(
-            ["-C", "FORWARD", "-i", "wg0", "-j", "VPN_PORTAL_FILTER"]
-        ).returncode != 0:
-            _iptables(
-                ["-I", "FORWARD", "1", "-i", "wg0", "-j", "VPN_PORTAL_FILTER"],
-                check=True,
-            )
-        _iptables(["-t", "nat", "-N", "VPN_PORTAL_NAT"])
-        if _iptables(
-            ["-t", "nat", "-C", "PREROUTING", "-i", "wg0", "-j", "VPN_PORTAL_NAT"]
-        ).returncode != 0:
-            _iptables(
-                ["-t", "nat", "-I", "PREROUTING", "1", "-i", "wg0", "-j", "VPN_PORTAL_NAT"],
-                check=True,
-            )
-
-        filter_out = _iptables(["-S", "VPN_PORTAL_FILTER"])
-        if filter_out.returncode != 0:
-            raise RuntimeError(
-                (filter_out.stderr or filter_out.stdout or "iptables chain missing").strip()
-            )
-        current_filter: list[str] = []
-        for line in filter_out.stdout.splitlines():
-            if (
-                line.startswith("-A VPN_PORTAL_FILTER ")
-                and " -s " in line
-                and " -j DROP" in line
-            ):
-                try:
-                    current_filter.append(
-                        line.split(" -s ", 1)[1].split()[0].split("/")[0]
-                    )
-                except IndexError:
-                    pass
-
-        nat_out = _iptables(["-t", "nat", "-S", "VPN_PORTAL_NAT"])
-        if nat_out.returncode != 0:
-            raise RuntimeError(
-                (nat_out.stderr or nat_out.stdout or "iptables nat chain missing").strip()
-            )
-        nat_counts: dict[str, int] = {}
-        for line in nat_out.stdout.splitlines():
-            if line.startswith("-A VPN_PORTAL_NAT ") and " -s " in line:
-                try:
-                    ip = line.split(" -s ", 1)[1].split()[0].split("/")[0]
-                except IndexError:
-                    continue
-                nat_counts[ip] = nat_counts.get(ip, 0) + 1
-
-        if (
-            sorted(current_filter) == addresses
-            and set(nat_counts.keys()) == set(addresses)
-            and all(count == 4 for count in nat_counts.values())
-        ):
-            return
-
-        _iptables(["-F", "VPN_PORTAL_FILTER"], check=True)
-        _iptables(["-t", "nat", "-F", "VPN_PORTAL_NAT"], check=True)
-        for address in addresses:
-            _iptables(["-A", "VPN_PORTAL_FILTER", "-s", address, "-j", "DROP"], check=True)
-            _iptables(
-                ["-t", "nat", "-A", "VPN_PORTAL_NAT", "-s", address, "-p", "udp",
-                 "--dport", "53", "-j", "REDIRECT", "--to-ports", str(PORTAL_DNS_PORT)],
-                check=True,
-            )
-            _iptables(
-                ["-t", "nat", "-A", "VPN_PORTAL_NAT", "-s", address, "-p", "tcp",
-                 "--dport", "53", "-j", "REDIRECT", "--to-ports", str(PORTAL_DNS_PORT)],
-                check=True,
-            )
-            _iptables(
-                ["-t", "nat", "-A", "VPN_PORTAL_NAT", "-s", address, "-p", "tcp",
-                 "--dport", "80", "-j", "REDIRECT", "--to-ports", str(PORTAL_HTTP_PORT)],
-                check=True,
-            )
-            _iptables(
-                ["-t", "nat", "-A", "VPN_PORTAL_NAT", "-s", address, "-p", "tcp",
-                 "--dport", "443", "-j", "REDIRECT", "--to-ports", str(PORTAL_HTTP_PORT)],
-                check=True,
-            )
-
-
 def _best_effort_refresh() -> None:
     try:
-        sync_portal_rules()
+        sync_xray_config()
     except Exception as exc:  # noqa: BLE001
-        print(f"[vpn-admin] portal firewall sync failed: {exc}", file=sys.stderr, flush=True)
+        print(f"[vpn-admin] xray config sync failed: {exc}", file=sys.stderr, flush=True)
 
 
 def top_up_user(username: str, amount_text: str) -> dict:
@@ -1128,37 +1096,6 @@ def validate_endpoint(value: str) -> None:
         pass
     if not HOST_RE.match(value):
         raise ValueError(_t("Endpoint must be a valid hostname or IP.", "Endpoint 不是合法的主机名或 IP"))
-
-
-def validate_dns(value: str) -> None:
-    if not value:
-        return
-    for part in value.split(","):
-        part = part.strip()
-        if not part:
-            raise ValueError(_t("Invalid DNS format.", "DNS 格式不正确"))
-        try:
-            ipaddress.ip_address(part)
-        except ValueError as exc:
-            raise ValueError(_t(f"DNS {part} is not a valid IP.", f"DNS {part} 不是合法 IP")) from exc
-
-
-def validate_allowed_ips(value: str) -> None:
-    if not value:
-        raise ValueError(_t("AllowedIPs is required.", "AllowedIPs 不能为空"))
-    for part in value.split(","):
-        part = part.strip()
-        try:
-            ipaddress.ip_network(part, strict=False)
-        except ValueError as exc:
-            raise ValueError(_t(f"AllowedIPs {part} is not a valid network.", f"AllowedIPs {part} 不是合法网段")) from exc
-
-
-def validate_currency(value: str) -> None:
-    if not value:
-        raise ValueError(_t("Currency symbol is required.", "计费货币符号不能为空"))
-    if len(value) > 8 or any(ch in value for ch in "\r\n\t"):
-        raise ValueError(_t("Invalid currency symbol (1-8 characters).", "计费货币符号格式不正确（1-8 个字符）"))
 
 
 # ───────────────────────────── flask app ─────────────────────────────
@@ -1403,28 +1340,22 @@ def index():
     sample_usage()
     cfg = load_config()
     clients = load_clients()
-    runtime = wg_runtime()
     users = load_users()
     state = load_usage_state()
-    now = int(time.time())
     rows = []
-    online = 0
+    xray_active_count = 0
     for client in sorted(clients, key=lambda item: item.get("created", 0)):
-        peer = runtime["peers"].get(client.get("public_key", ""), {})
-        handshake = int(peer.get("handshake", 0))
-        is_online = handshake > 0 and now - handshake < 180
-        if is_online:
-            online += 1
+        xray_active = bool(client.get("xray_uuid")) and xray_client_eligible(
+            client, users, state
+        )
+        if xray_active:
+            xray_active_count += 1
         rows.append(
             {
                 **client,
                 "owner": client.get("owner", ""),
                 "disabled": bool(client.get("disabled", False)),
-                "endpoint": peer.get("endpoint", ""),
-                "handshake": handshake,
-                "online": is_online,
-                "rx": int(peer.get("rx", 0)),
-                "tx": int(peer.get("tx", 0)),
+                "xray_active": xray_active,
             }
         )
     user_rows = []
@@ -1447,13 +1378,13 @@ def index():
         "index.html",
         cfg=cfg,
         rows=rows,
-        runtime=runtime,
-        online=online,
+        xray_active=xray_active_count,
         user_rows=user_rows,
         user_names=sorted(users.keys()),
         current_price=current_price(),
         price_history=price_periods_overview(),
         auto_disconnect=bool(state.get("auto_disconnect", False)),
+        xray_up=service_active("xray"),
     )
 
 
@@ -1465,8 +1396,8 @@ def add_client_route():
         client = add_client(name)
         flash(
             _t(
-                f"Client {client['name']} created ({client['address']}).",
-                f"客户端 {client['name']} 已创建（{client['address']}）。",
+                f"Client {client['name']} created.",
+                f"客户端 {client['name']} 已创建。",
             ),
             "ok",
         )
@@ -1515,8 +1446,8 @@ def set_client_disabled_route(name: str):
         set_client_disabled(name, disabled)
         flash(
             _t(
-                f"Device {name} {'disabled' if disabled else 'enabled'} (VPN access will show the disabled notice page).",
-                f"设备 {name} 已{'停用' if disabled else '启用'}（VPN 访问将显示停用提示页）。",
+                f"Device {name} {'disabled' if disabled else 'enabled'} (its Xray credential is removed/restored).",
+                f"设备 {name} 已{'停用' if disabled else '启用'}（Xray 凭据一并{'停用' if disabled else '恢复'}）。",
             ),
             "ok",
         )
@@ -1531,19 +1462,20 @@ def client_config(name: str):
     client = find_client(name)
     if not client:
         abort(404)
-    text = client_config_text(client)
+    link = xray_client_uri(client)
+    if not link:
+        abort(503)
     return Response(
-        text,
+        link + "\n",
         mimetype="text/plain; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="{name}.conf"',
+            "Content-Disposition": f'attachment; filename="{name}-vless.txt"',
             "Cache-Control": "no-store",
         },
     )
 
 
-def qr_png(client: dict) -> bytes:
-    text = client_config_text(client)
+def qr_png_text(text: str) -> bytes:
     try:
         result = subprocess.run(
             ["qrencode", "-t", "PNG", "-o", "-", "-s", "6", "-m", "2", "-l", "M"],
@@ -1558,6 +1490,13 @@ def qr_png(client: dict) -> bytes:
     return result.stdout
 
 
+def qr_png(client: dict) -> bytes:
+    link = xray_client_uri(client)
+    if not link:
+        abort(503)
+    return qr_png_text(link)
+
+
 @app.route("/clients/<name>/qr.png")
 @login_required
 def client_qr(name: str):
@@ -1567,7 +1506,7 @@ def client_qr(name: str):
     return send_file(
         io.BytesIO(qr_png(client)),
         mimetype="image/png",
-        download_name=f"{name}-vpn.png",
+        download_name=f"{name}-vless.png",
         max_age=0,
     )
 
@@ -1649,8 +1588,8 @@ def user_disabled_route(name: str):
         set_user_disabled(name, disabled)
         flash(
             _t(
-                f"User {name} {'disabled' if disabled else 'enabled'} (their devices will show the disabled notice page).",
-                f"用户 {name} 已{'停用' if disabled else '启用'}（名下设备将显示停用提示页）。",
+                f"User {name} {'disabled' if disabled else 'enabled'} (Xray credentials for their devices are removed/restored).",
+                f"用户 {name} 已{'停用' if disabled else '启用'}（名下设备的 Xray 凭据一并{'停用' if disabled else '恢复'}）。",
             ),
             "ok",
         )
@@ -1760,22 +1699,25 @@ def user_page():
                 for client in load_clients()
                 if client.get("owner") == username
             ]
-            runtime = wg_runtime()
-            now = int(time.time())
+            suspended = user_is_suspended(username)
+            account_disabled = bool(user.get("disabled", False))
+            path = xray_ws_path()
+            allowed = not suspended and not account_disabled
             devices = []
             for client in sorted(clients, key=lambda item: item.get("created", 0)):
-                peer = runtime["peers"].get(client.get("public_key", ""), {})
-                handshake = int(peer.get("handshake", 0))
+                disabled = bool(client.get("disabled", False))
+                link = xray_client_uri(client, path) if allowed and not disabled else None
+                qr_data = ""
+                if link:
+                    qr_data = "data:image/png;base64," + base64.b64encode(
+                        qr_png_text(link)
+                    ).decode("ascii")
                 devices.append(
                     {
                         **client,
-                        "disabled": bool(client.get("disabled", False)),
-                        "handshake": handshake,
-                        "online": handshake > 0 and now - handshake < 180,
-                        "rx": int(peer.get("rx", 0)),
-                        "tx": int(peer.get("tx", 0)),
-                        "qr_data": "data:image/png;base64,"
-                        + base64.b64encode(qr_png(client)).decode("ascii"),
+                        "disabled": disabled,
+                        "link": link or "",
+                        "qr_data": qr_data,
                     }
                 )
             return render_template(
@@ -1785,8 +1727,8 @@ def user_page():
                 devices=devices,
                 downloads=_downloads_context(),
                 balance_display=format_balance(get_balance(user)),
-                suspended=user_is_suspended(username),
-                account_disabled=bool(user.get("disabled", False)),
+                suspended=suspended,
+                account_disabled=account_disabled,
             )
         session.pop("user", None)
     return render_template("user_login.html")
@@ -1880,12 +1822,18 @@ def _owned_device(name: str) -> dict:
 @user_required
 def user_device_config(name: str):
     client = _owned_device(name)
-    text = client_config_text(client)
+    username = session.get("user")
+    user = load_users().get(username) or {}
+    if client.get("disabled") or user.get("disabled") or user_is_suspended(username):
+        abort(404)
+    link = xray_client_uri(client)
+    if not link:
+        abort(503)
     return Response(
-        text,
+        link + "\n",
         mimetype="text/plain; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="{name}.conf"',
+            "Content-Disposition": f'attachment; filename="{name}-vless.txt"',
             "Cache-Control": "no-store",
         },
     )
@@ -1895,8 +1843,6 @@ def user_device_config(name: str):
 @login_required
 def update_settings():
     endpoint = (request.form.get("endpoint") or "").strip().lower()
-    dns = (request.form.get("dns") or "").strip()
-    allowed_ips = (request.form.get("allowed_ips") or "").strip()
     currency_field = request.form.get("currency")
     currency = (
         currency_field
@@ -1905,8 +1851,6 @@ def update_settings():
     ).strip()
     try:
         validate_endpoint(endpoint)
-        validate_dns(dns)
-        validate_allowed_ips(allowed_ips)
         validate_currency(currency)
     except ValueError as exc:
         flash(_t(f"Settings not saved: {exc}", f"设置未保存：{exc}"), "error")
@@ -1914,15 +1858,12 @@ def update_settings():
     with LOCK:
         cfg = load_config()
         cfg["endpoint"] = endpoint
-        cfg["dns"] = dns
-        cfg["allowed_ips"] = allowed_ips
         cfg["currency"] = currency
-        save_config(cfg)
-        sync_client_files(load_clients())
+        save_config({"endpoint": endpoint, "currency": currency})
     flash(
         _t(
-            "Settings saved. Endpoint/DNS/AllowedIPs changes require re-exporting and re-importing client configs; the currency symbol applies immediately.",
-            "设置已保存。Endpoint/DNS/AllowedIPs 变更需重新导出并导入设备配置；计费货币符号立即生效。",
+            "Settings saved. Changing the endpoint domain requires updating the Caddy site and re-importing device configs; the currency symbol applies immediately.",
+            "设置已保存。修改 Endpoint 域名需同步更新 Caddy 站点并让设备重新导入配置；计费货币符号立即生效。",
         ),
         "ok",
     )
@@ -1951,8 +1892,8 @@ def change_password():
 @login_required
 def restart_service():
     try:
-        _run(["systemctl", "restart", "wg-quick@wg0"], timeout=25)
-        flash(_t("WireGuard service restarted.", "WireGuard 服务已重启。"), "ok")
+        _run(["systemctl", "restart", "xray"], timeout=25)
+        flash(_t("Xray service restarted; existing connections briefly drop.", "Xray 服务已重启，现有连接会短暂中断。"), "ok")
     except Exception as exc:  # noqa: BLE001
         flash(_t(f"Restart failed: {exc}", f"重启失败：{exc}"), "error")
     return redirect(url_for("index"))

@@ -7,11 +7,11 @@
       <span class="logo"></span>
       <div>
         <div class="brand-title">VPN CONTROL</div>
-        <div class="brand-sub">wireguard · admin</div>
+        <div class="brand-sub">xray · admin</div>
       </div>
     </div>
     <div class="top-actions">
-      <span class="pill {{ 'on' if runtime.up else 'off' }}"><i></i>{{ t('WG online', 'WG 在线') if runtime.up else t('WG offline', 'WG 离线') }}</span>
+      <span class="pill {{ 'on' if xray_up else 'off' }}"><i></i>{{ t('Xray online', 'Xray 在线') if xray_up else t('Xray offline', 'Xray 离线') }}</span>
       <a class="btn btn-ghost" href="{{ url_for('index') }}">{{ t('Refresh', '刷新') }}</a>
       <a class="btn btn-ghost" href="?lang=en">EN</a>
       <a class="btn btn-ghost" href="?lang=zh">中文</a>
@@ -32,31 +32,31 @@
 
   <section class="stats">
     <div class="card stat">
-      <span class="stat-label">{{ t('Service status', '服务状态') }}</span>
-      <span class="stat-value {{ 'ok-text' if runtime.up else 'bad-text' }}">{{ t('Running', '运行中') if runtime.up else t('Stopped', '已停止') }}</span>
-      <span class="stat-sub">wg-quick@wg0</span>
+      <span class="stat-label">{{ t('Xray service', 'Xray 服务') }}</span>
+      <span class="stat-value {{ 'ok-text' if xray_up else 'bad-text' }}">{{ t('Running', '运行中') if xray_up else t('Stopped', '已停止') }}</span>
+      <span class="stat-sub">xray.service</span>
     </div>
     <div class="card stat">
-      <span class="stat-label">{{ t('Listen port', '监听端口') }}</span>
-      <span class="stat-value mono">{{ cfg.port }}</span>
-      <span class="stat-sub">UDP · {{ cfg.endpoint }}</span>
+      <span class="stat-label">{{ t('Endpoint', '入口') }}</span>
+      <span class="stat-value mono">443</span>
+      <span class="stat-sub">TCP · {{ cfg.endpoint }} · VLESS</span>
     </div>
     <div class="card stat">
       <span class="stat-label">{{ t('Clients', '客户端') }}</span>
       <span class="stat-value">{{ rows|length }}</span>
-      <span class="stat-sub">{{ t('Configured devices', '已配置设备') }}</span>
+      <span class="stat-sub">{{ t('Total devices', '设备总数') }}</span>
     </div>
     <div class="card stat">
-      <span class="stat-label">{{ t('Online', '在线') }}</span>
-      <span class="stat-value {{ 'ok-text' if online else '' }}">{{ online }}</span>
-      <span class="stat-sub">{{ t('Handshake within 3 minutes', '最近 3 分钟有握手') }}</span>
+      <span class="stat-label">{{ t('Xray enabled', 'Xray 已开') }}</span>
+      <span class="stat-value {{ 'ok-text' if xray_active else '' }}">{{ xray_active }}</span>
+      <span class="stat-sub">{{ t('Active VLESS credentials', '可用 VLESS 凭据') }}</span>
     </div>
   </section>
 
   <section class="card">
     <div class="card-head">
       <h2>{{ t('Clients', '客户端') }}</h2>
-      <span class="hint">Endpoint <code class="mono">{{ cfg.endpoint }}:{{ cfg.port }}</code></span>
+      <span class="hint">Xray VLESS · <code class="mono">{{ cfg.endpoint }}:443</code> · {{ t('one credential per device', '每台设备一个凭据') }}</span>
     </div>
 
     <form method="post" action="{{ url_for('add_client_route') }}" class="add-form">
@@ -71,10 +71,8 @@
         <thead>
           <tr>
             <th>{{ t('Device', '设备') }}</th>
-            <th>{{ t('Tunnel address', '内网地址') }}</th>
+            <th>Xray</th>
             <th>{{ t('Status', '状态') }}</th>
-            <th>{{ t('Last handshake', '最近握手') }}</th>
-            <th>{{ t('Traffic', '流量') }}</th>
             <th>{{ t('Owner', '所属用户') }}</th>
             <th>{{ t('Actions', '操作') }}</th>
           </tr>
@@ -83,26 +81,20 @@
         {% for row in rows %}
           <tr>
             <td class="name-cell">{{ row.name }}</td>
-            <td><span class="addr mono">{{ row.address }}/32</span></td>
+            <td>
+              {% if row.xray_active %}
+                <span class="badge on"><i></i>VLESS</span>
+              {% else %}
+                <span class="badge never"><i></i>{{ t('Off', '未开') }}</span>
+              {% endif %}
+            </td>
             <td>
               {% if row.disabled %}
                 <span class="badge warn"><i></i>{{ t('Device disabled', '设备停用') }}</span>
-              {% elif row.online %}
-                <span class="badge on"><i></i>{{ t('Online', '在线') }}</span>
-              {% elif row.handshake %}
-                <span class="badge"><i></i>{{ t('Offline', '离线') }}</span>
               {% else %}
-                <span class="badge never"><i></i>{{ t('Never connected', '未连接') }}</span>
+                <span class="badge on"><i></i>{{ t('Enabled', '正常') }}</span>
               {% endif %}
             </td>
-            <td>
-              {% if row.handshake %}
-                <span class="ts" data-ts="{{ row.handshake }}"></span>
-              {% else %}
-                <span class="hint">{{ t('Never', '从未') }}</span>
-              {% endif %}
-            </td>
-            <td class="hint" style="white-space:nowrap">↓ {{ row.rx|bytes }} · ↑ {{ row.tx|bytes }}</td>
             <td>
               <form method="post" action="{{ url_for('set_client_owner_route', name=row.name) }}" class="owner-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -117,7 +109,7 @@
             </td>
             <td>
               <div class="actions">
-                <a class="btn btn-sm" href="{{ url_for('client_config', name=row.name) }}">{{ t('Download config', '下载配置') }}</a>
+                <a class="btn btn-sm" href="{{ url_for('client_config', name=row.name) }}">{{ t('vless link', 'vless 链接') }}</a>
                 <button class="btn btn-sm" type="button" onclick="openQr('{{ row.name }}')">{{ t('QR code', '二维码') }}</button>
                 <form method="post" action="{{ url_for('set_client_disabled_route', name=row.name) }}" class="inline">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -265,7 +257,7 @@
   <section class="card" id="billing">
     <div class="card-head">
       <h2>{{ t('Billing', '计费') }}</h2>
-      <span class="hint">{{ t('Traffic = upload + download · Unit: 100 MB (1024-based) · Currency:', '流量 = 上下行合计 · 单位 100 MB（1024 进制）· 金额单位') }} {{ cfg.currency }}</span>
+      <span class="hint">{{ t('Traffic = Xray device upload + download · Unit: 100 MB (1024-based) · Currency:', '流量 = Xray 设备统计的上下行合计 · 单位 100 MB（1024 进制）· 金额单位') }} {{ cfg.currency }}</span>
     </div>
     <form method="post" action="{{ url_for('update_price_route') }}" class="add-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -278,7 +270,7 @@
       <input type="hidden" name="enabled" value="{{ '0' if auto_disconnect else '1' }}">
       <span class="badge {{ 'on' if auto_disconnect else '' }}">{{ t('Auto-restrict: on', '自动断开：已开启') if auto_disconnect else t('Auto-restrict: off', '自动断开：已关闭') }}</span>
       <button class="btn btn-sm {{ 'btn-danger' if auto_disconnect else '' }}" type="submit">{{ t('Disable auto-restrict', '关闭自动断开') if auto_disconnect else t('Enable auto-restrict', '开启自动断开') }}</button>
-      <span class="hint">{{ t('When enabled, billed users with balance ≤ 0 keep their WireGuard tunnel but all traffic except the notice portal is blocked; opening a web page shows a top-up notice. Access resumes after a top-up or after the switch is turned off. Disabled devices/accounts also show the notice page without reissuing configs.', '开启后，计费中且余额 ≤ 0 的用户保留 WG 连接，但除门户页外全部断网，打开网页会提示充值；充值或关闭开关后自动恢复。停用的设备/账号也会显示停用提示页，无需重新下发配置。') }}</span>
+      <span class="hint">{{ t('When enabled, billed users with balance ≤ 0 have all their devices removed from the Xray config, so clients cannot connect. Disabled devices/accounts are handled the same way. Access resumes after a top-up or after the switch is turned off (clients must reconnect).', '开启后，计费中且余额 ≤ 0 的用户名下设备会从 Xray 配置移除，客户端直接连不上。停用的设备/账号同样处理。充值或关闭开关后自动恢复（客户端需重连）。') }}</span>
     </form>
     <div class="table-wrap">
       <table style="min-width:620px">
@@ -312,25 +304,19 @@
   <section class="card" id="settings">
     <div class="card-head">
       <h2>{{ t('Global settings', '全局设置') }}</h2>
-      <span class="hint">{{ t('Endpoint/DNS/AllowedIPs changes need re-exporting and re-importing device configs; the currency symbol applies immediately', 'Endpoint/DNS/AllowedIPs 变更后需重新导出并导入设备配置；计费货币符号立即生效') }}</span>
+      <span class="hint">{{ t('Changing the endpoint requires updating the Caddy site and re-importing device configs; the currency symbol applies immediately', '修改 Endpoint 域名需同步更新 Caddy 站点并让设备重新导入配置；计费货币符号立即生效') }}</span>
     </div>
     <form method="post" action="{{ url_for('update_settings') }}" class="grid-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>{{ t('Endpoint hostname or IP', 'Endpoint 主机名或 IP') }}
+      <label class="span2">{{ t('Endpoint hostname or IP (the domain clients connect to)', 'Endpoint 主机名或 IP（客户端连接的域名）') }}
         <input type="text" name="endpoint" value="{{ cfg.endpoint }}" required maxlength="253">
-      </label>
-      <label>{{ t('DNS (comma-separated, optional)', 'DNS（逗号分隔，可留空）') }}
-        <input type="text" name="dns" value="{{ cfg.dns }}" placeholder="1.1.1.1, 8.8.8.8">
-      </label>
-      <label class="span2">{{ t('AllowedIPs (comma-separated)', 'AllowedIPs（逗号分隔）') }}
-        <input type="text" name="allowed_ips" value="{{ cfg.allowed_ips }}" required placeholder="0.0.0.0/0, ::/0">
       </label>
       <label class="span2">{{ t('Billing currency symbol (e.g. ¥ / $ / € / RM)', '计费货币符号（如 ¥ / $ / € / RM）') }}
         <input type="text" name="currency" value="{{ cfg.currency }}" required maxlength="8" placeholder="¥">
       </label>
       <div class="form-actions span2">
         <button class="btn btn-primary" type="submit">{{ t('Save settings', '保存设置') }}</button>
-        <span class="hint">{{ t('The listen port is fixed at UDP', '监听端口固定为 UDP') }} {{ cfg.port }}, {{ t('opened on the server firewall; all traffic goes through the VPN by default.', '由服务器防火墙放行；默认全局流量走 VPN。') }}</span>
+        <span class="hint">{{ t('The Xray endpoint is fixed at TCP 443; Caddy must serve the same domain.', 'Xray 入口固定为 TCP 443；Caddy 站点需使用相同域名。') }}</span>
       </div>
     </form>
   </section>
@@ -360,24 +346,24 @@
   <section class="card" id="service">
     <div class="card-head">
       <h2>{{ t('Service maintenance', '服务维护') }}</h2>
-      <span class="hint">{{ t('Service address', '服务地址') }}: {{ cfg.endpoint }} · UDP {{ cfg.port }}</span>
+      <span class="hint">{{ t('Service address', '服务地址') }}: {{ cfg.endpoint }} · TCP 443 · VLESS</span>
     </div>
-    <form method="post" action="{{ url_for('restart_service') }}" onsubmit="return confirm('{{ t('Restart WireGuard? Existing connections will briefly drop.', '重启 WireGuard？现有连接会短暂中断。') }}')">
+    <form method="post" action="{{ url_for('restart_service') }}" onsubmit="return confirm('{{ t('Restart Xray? Existing connections will briefly drop.', '重启 Xray？现有连接会短暂中断。') }}')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="btn btn-danger" type="submit">{{ t('Restart WireGuard', '重启 WireGuard') }}</button>
+      <button class="btn btn-danger" type="submit">{{ t('Restart Xray', '重启 Xray') }}</button>
     </form>
   </section>
 
-  <div class="footer">VPN CONTROL · WIREGUARD · {{ t('AUTHORIZED ACCESS ONLY', '仅限授权访问') }}</div>
+  <div class="footer">VPN CONTROL · XRAY VLESS · {{ t('AUTHORIZED ACCESS ONLY', '仅限授权访问') }}</div>
 </div>
 
 <div class="modal" id="qr-modal" onclick="if(event.target===this)closeQr()">
   <div class="modal-box">
     <h3 id="qr-title"></h3>
-    <p>{{ t('Scan with the WireGuard client to import (iOS / Android)', '用 WireGuard 客户端扫码导入（iOS / Android）') }}</p>
-    <img id="qr-img" alt="{{ t('WireGuard configuration QR code', 'WireGuard 配置二维码') }}">
+    <p>{{ t('Scan with Karing / v2rayN / v2rayNG to import', '用 Karing / v2rayN / v2rayNG 扫码导入') }}</p>
+    <img id="qr-img" alt="{{ t('Xray VLESS configuration QR code', 'Xray VLESS 配置二维码') }}">
     <div class="modal-actions">
-      <a class="modal-btn primary" id="qr-conf" href="#">{{ t('Download .conf', '下载 .conf') }}</a>
+      <a class="modal-btn primary" id="qr-conf" href="#">{{ t('Download vless link', '下载 vless 链接') }}</a>
       <a class="modal-btn" id="qr-download" href="#">{{ t('Download QR code', '下载二维码') }}</a>
       <button class="modal-btn" type="button" onclick="closeQr()">{{ t('Close', '关闭') }}</button>
     </div>

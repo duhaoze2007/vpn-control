@@ -1,29 +1,29 @@
 # VPN Control
 
-A self-hosted WireGuard management panel with a user portal, prepaid balance, usage metering, and a captive-portal notice page for disabled accounts/devices or exhausted balances.
+A self-hosted **Xray VLESS** management panel with a user portal, prepaid balance, per-device credentials, usage metering, and optional automatic restriction when a balance runs out.
+
+Xray runs behind Caddy on **TCP 443** (VLESS + WebSocket + TLS), so the same domain serves both the web UI and the proxy. There is no WireGuard / UDP dependency.
 
 ## English
 
 ### Features
 
-- **Web admin panel** — create/delete WireGuard clients, download `.conf` files, show QR codes, view online/last-handshake/traffic status, and manage global settings (endpoint, DNS, AllowedIPs, MTU, WireGuard restart).
-- **User portal** (`/user`) — users log in with a username and password. On first login they activate with a username and one-time activation code, set their own password, and enter their real name. The portal shows all devices assigned to the account with QR codes and config downloads, client downloads, balance, and password change.
-- **Usage metering and balance** — traffic is measured as per-peer `rx + tx` in 10-second samples. Default price is **1.00 per 100 MB** (100 × 1024 × 1024 bytes); the currency symbol defaults to **¥** and is configurable in Admin → Global settings or with `install.sh --currency` (e.g. `$`, `€`, `RM`, `USD`). Changing the symbol only changes display; existing values are not converted. Price changes create new billing periods: traffic before the change is charged at the old price and traffic after it at the new price. The admin can top up any user's balance.
-- **Access restrictions** — disable a device or an account at any time, or toggle automatic restriction when a billable user's balance reaches zero. Restricted devices keep their WireGuard peer and existing config (no need to reissue configs); other forwarded traffic is dropped and DNS/HTTP traffic is redirected to a notice page.
-- **Captive portal page** — a small HTTP/DNS service serves a dark-themed notice page with reason-specific text:
-  - Device disabled: “Your device has been disabled. Please contact the administrator.”
-  - Account disabled: “Your account has been disabled. Please contact the administrator.”
-  - Insufficient balance: “Insufficient balance. Please contact the administrator to top up and try again.”
-  - The captive-portal page and the admin/user web UI are **bilingual (English/Chinese)** and automatically follow the browser's `Accept-Language` header (`?lang=en` / `?lang=zh` can override). Language switch links are shown in the pages.
-- **Optional official client downloads** — `scripts/fetch-downloads.sh` mirrors official WireGuard installers for Windows and Android from `download.wireguard.com`.
-- **Bilingual one-click installer** — `install.sh` detects the system locale (`zh*` → Chinese, otherwise English) and can be forced with `--lang en|zh`.
+- **Xray VLESS + WS + TLS on TCP 443** — Caddy terminates TLS and reverse-proxies a random WebSocket path to Xray on `127.0.0.1:10000`; only that path is forwarded to Xray, everything else goes to the admin app.
+- **Per-device credentials** — each device in the admin panel gets its own UUID and `vless://` link/QR code. A device can be disabled independently.
+- **Web admin panel** — create/delete devices, assign them to users, disable/enable devices or accounts, top up balances, change prices, change the domain/currency, and restart Xray.
+- **User portal** (`/user`) — users activate with a username and one-time activation code, set their own password and real name, then see each of their devices with a `vless://` QR code, link and `.txt` download, client downloads, balance, and password change.
+- **Usage metering and balance** — Xray's Stats API reports per-device upload/download bytes; traffic is sampled every 10 seconds. Default price is **1.00 per 100 MB** (100 × 1024 × 1024 bytes); the currency symbol defaults to **¥** and is configurable in Admin → Global settings or with `install.sh --currency`. Price changes start a new billing period (old traffic at the old price, new traffic at the new price). Balances are deducted at 0.000001 precision.
+- **Access restrictions** — a billable user with `balance <= 0` (when "auto-restrict" is enabled), a disabled account, or a disabled device is removed from the Xray client list; the client simply cannot connect. Top-up / re-enable / disabling auto-restrict restores the credential on the next refresh (clients need to reconnect). There is no captive-portal web page.
+- **Client downloads** — `scripts/fetch-downloads.sh` fetches v2rayN (Windows/macOS) and v2rayNG (Android) from their official GitHub releases and verifies the 2dust PGP signatures. On iOS, free clients such as Karing, V2Box, or Streisand can import the same `vless://` link/QR code; Shadowrocket is supported too.
+- **Bilingual UI** — English/Chinese based on the browser's `Accept-Language` header; `?lang=en` / `?lang=zh` overrides. The installer supports `--lang en|zh`.
+- **Bilingual one-click installer** — Ubuntu/Debian, Caddy, Xray-core, Python/Flask, systemd units, and Xray config generation.
 
 ### Requirements
 
-- A fresh Ubuntu 22.04/24.04 or Debian 12 server with systemd, root/sudo, and a public IPv4 address.
+- Ubuntu 22.04/24.04 or Debian 12 server with systemd, root/sudo, and a public IPv4 address.
 - A domain name whose DNS **A record** points to the server.
-- Cloud firewall/security group allowing inbound **TCP 80, TCP 443, and UDP 51820** (or the UDP port you choose).
-- Caddy and WireGuard are installed by the script through apt. Existing services on ports 80/443/8097 may conflict.
+- Cloud firewall / security group allowing inbound **TCP 80 and TCP 443**.
+- The installer installs Caddy (if missing), unzip, qrencode, python3-flask, python3-gunicorn, curl and gnupg. Existing services on 80/443/8097 may conflict.
 
 ### Quick install
 
@@ -33,113 +33,91 @@ cd vpn-control
 sudo bash install.sh --domain vpn.example.com
 ```
 
-Replace `vpn.example.com` with your own domain. Optional flags:
+Optional flags:
 
 ```bash
-sudo bash install.sh --domain vpn.example.com --port 51820 --currency '$' --lang en
+sudo bash install.sh --domain vpn.example.com --currency '$' --lang en
 ```
-
-The installer:
-
-1. installs `wireguard-tools`, `qrencode`, Flask, Gunicorn, iptables-persistent, Caddy and utilities;
-2. deploys the app to `/opt/vpn-admin` and creates `/etc/vpn-admin` + `/etc/wireguard`;
-3. writes `/etc/wireguard/wg0.conf` with `10.66.66.1/24` and a generated server key;
-4. enables IPv4 forwarding and installs NAT/forwarding rules;
-5. configures Caddy to reverse-proxy the panel over HTTPS (automatic Let's Encrypt certificate);
-6. enables and starts `wg-quick@wg0`, `vpn-admin`, `vpn-portal`, and Caddy;
-7. attempts to download official WireGuard client packages (optional; failures do not stop installation).
 
 After installation:
 
-- Admin panel: `https://<your-domain>/`
-- User portal: `https://<your-domain>/user`
-- First admin password (fresh install only): `sudo cat /etc/vpn-admin/initial-password`
-- Reset admin password: `sudo vpn-admin-passwd`
+- Admin panel: `https://vpn.example.com/`
+- User portal: `https://vpn.example.com/user`
+- First admin password: `sudo cat /etc/vpn-admin/initial-password` (or reset with `sudo vpn-admin-passwd`).
 
-DNS and cloud firewall changes may take a short while; the first TLS certificate usually issues 10–30 seconds after DNS is live.
+### Clients
 
-### Using the panel
+Create a user, create devices, and assign devices to the user. The user logs into `/user` and scans the device QR code or copies its `vless://` link.
 
-1. Log in to the admin panel.
-2. In **Clients**, create a WireGuard client for each device and assign it to a user via the owner dropdown.
-3. In **Users**, create a user (the system generates a 10-digit activation code) and choose whether the user is billed. Give the username + activation code to the user.
-4. The user visits `/user`, completes first activation (sets password + real name), then sees QR codes and `.conf` downloads for their devices.
-5. In **Billing**, set the price (per 100 MB) and add balance to users. The currency symbol can be changed in **Global settings**. Turn on **auto restriction** if you want billable users with balance ≤ 0 to be placed behind the notice page. Use **Disable device** / **Disable account** in the respective tables for manual restrictions.
-6. A non-billable user (`Billing` off) is treated as unlimited (gold ∞), never charged, and not restricted for balance. Account/device disable still applies.
+- **iOS**: Karing, V2Box, Streisand (free; App Store) or Shadowrocket (paid).
+- **Android**: v2rayNG (APK available in the user portal).
+- **Windows / macOS**: v2rayN (downloads available in the user portal; the macOS package is unsigned, so run `xattr -cr /Applications/v2rayN.app` if macOS says it is damaged).
+- Only one VPN can be active at a time on iOS. Free apps do not require a payment method; if an app is unavailable in your App Store region, use an Apple ID from another region.
 
-### How metering and restrictions work
+### Billing and restrictions
 
-- Every 10 seconds `vpn-admin` reads `wg show wg0 dump`, records the byte delta per peer into the current price period, and deducts `delta / UNIT_BYTES × price` from the balance at 0.000001 currency-unit precision for billable users.
-- Price periods are stored in `/etc/vpn-admin/usage.json`. Existing periods keep their original price when the price changes.
-- For a restricted device, iptables chain `VPN_PORTAL_FILTER` drops forwarded traffic from that device's tunnel IP, while `VPN_PORTAL_NAT` redirects UDP/TCP port 53 to `10.66.66.1:5354` and TCP 80/443 to `10.66.66.1:8096`.
-- `portal.py` (service `vpn-portal.service`) answers all DNS A queries with `10.66.66.1` and serves the notice page. Paths other than `/` return HTTP 302 to `http://10.66.66.1/`, which can trigger the operating system's captive-portal prompt.
-- The WireGuard peer is not removed, so the client can still complete a handshake and receive the notice page without downloading a new config.
-- **HTTPS limitation:** third-party HTTPS sites cannot show our notice page — they will show certificate/TLS errors. Only HTTP requests (and our own portal URL) are intercepted. Captive-portal auto-popups are OS-dependent and are not guaranteed over a VPN; a restricted user can always open `http://10.66.66.1/` manually while the tunnel is up.
+- Traffic = sum of Xray Stats API `uplink + downlink` per device, attributed to the device owner.
+- Sampling runs every 10 seconds in the `vpn-admin` service (`VPN_ADMIN_SAMPLER=1`). Xray counter resets (service restart) are handled like other counter resets; at most one sampling interval of traffic can be lost around a restart.
+- Default price: 1.00 / 100 MB. The currency symbol is display-only.
+- When "auto-restrict" is enabled, a billable user's devices are removed from the Xray config when balance reaches 0. Disabled devices/accounts are also removed. Restoring the account re-adds the credentials; clients must reconnect.
+- Admin panel shows per-period usage and charges; balances are authoritative.
 
-### Files and operations
+### Upgrade from the WireGuard release
 
-| Path | Purpose |
-|---|---|
-| `/opt/vpn-admin/` | application (`app.py`, `portal.py`, templates, static, downloads) |
-| `/etc/vpn-admin/config.json` | endpoint, port, DNS, AllowedIPs, MTU |
-| `/etc/vpn-admin/clients.json` | devices (contains private keys; keep 0600/root only) |
-| `/etc/vpn-admin/users.json` | accounts, password hashes, activation codes, balances, disabled flags |
-| `/etc/vpn-admin/usage.json` | traffic baselines, price periods, per-user usage |
-| `/etc/vpn-admin/auth.json` | admin password hash |
-| `/etc/wireguard/wg0.conf` | generated WireGuard server config |
-| `/etc/wireguard/clients/*.conf` | generated client configs |
+Run the installer again from the new checkout. It will:
 
-Useful commands:
+- stop and disable `wg-quick@wg0` and `vpn-portal` if they exist, remove the old portal service and `portal.py`;
+- best-effort remove the old WireGuard/portal firewall rules;
+- reuse `/etc/vpn-admin/users.json` and `clients.json`, assign a new Xray UUID to each existing device, and leave `/etc/wireguard` data on disk (unused);
+- overwrite the Caddy site file with the new Xray route.
 
-```bash
-sudo wg show
-sudo systemctl status vpn-admin vpn-portal wg-quick@wg0 caddy
-sudo journalctl -u vpn-admin -f
-sudo systemctl restart vpn-admin
-sudo vpn-admin-passwd
-sudo bash scripts/fetch-downloads.sh
-```
-
-Back up `/etc/vpn-admin/` and `/etc/wireguard/` together (they contain private keys). Never commit those directories or their contents to Git.
+Users' old WireGuard configs stop working; they must log into `/user` and import the new per-device `vless://` config. Back up `/etc/vpn-admin` and `/etc/wireguard` first if you need a rollback.
 
 ### Security notes
 
-- The web app runs as root because it manages WireGuard and iptables. It binds only to `127.0.0.1:8097`; expose it only through Caddy with HTTPS.
-- Change the first admin password immediately. Use a long, unique password.
-- The portal DNS/HTTP service listens only on the WireGuard address `10.66.66.1` (ports 5354 and 8096); do not expose those ports publicly.
-- Keep the server and packages updated, and restrict cloud firewall rules to the ports you actually need.
-- The project is provided as-is under the MIT License; test in your own environment before production use.
+- Xray listens only on `127.0.0.1:10000`; the Stats API listens only on `127.0.0.1:10085`. Caddy exposes only the random WebSocket path to Xray and the web UI on the same domain.
+- `/etc/xray/config.json` (640 root:xray), `/etc/vpn-admin/*` (600 root), and the WA/WS path/UUIDs are credentials. Do not publish them.
+- The admin panel runs as root via systemd (`vpn-admin.service`), so the host should be dedicated to this service.
 
----
+### Repository layout
+
+```
+app.py                  Flask app (admin + user portal, Xray config sync, billing sampler)
+templates/              Bilingual HTML templates
+static/                 Icons
+xray.service            Xray systemd unit
+vpn-admin.service       Flask/gunicorn systemd unit
+scripts/fetch-downloads.sh  Fetch v2rayN/v2rayNG packages + verify PGP signatures
+install.sh              Bilingual Ubuntu/Debian installer
+vpn-admin-passwd        Reset admin password
+```
 
 ## 中文
 
-### 项目简介
+自建 **Xray VLESS** 管理面板，带用户门户、预付费余额、按设备凭据、流量计费，以及余额不足时的自动限制。
 
-自建 WireGuard 管理面板，带用户端、预付费余额、流量计费，以及余额不足/设备停用/账户停用时显示的强制门户提示页。
+Xray 通过 Caddy 运行在 **TCP 443**（VLESS + WebSocket + TLS），同一个域名同时提供网页和代理服务；不依赖 WireGuard / UDP。
 
 ### 功能
 
-- **网页管理端** — 创建/删除 WireGuard 客户端、下载 `.conf`、查看二维码、查看在线/最近握手/流量状态，以及全局设置（Endpoint、DNS、AllowedIPs、MTU、重启 WireGuard）。
-- **用户端**（`/user`）— 用户用用户名和密码登录；首次通过「用户名 + 激活码」自行设置密码并填写真名。登录后可看到名下所有设备的二维码和配置下载、客户端安装包下载、余额和修改密码。
-- **流量计量与余额** — 每 10 秒按 peer 的 `rx + tx` 采样计费。默认单价 **1.00 / 100 MB**（100 × 1024 × 1024 字节）；货币符号默认 **¥**，可在管理页「全局设置」或安装参数 `--currency` 自定义（如 `$`、`€`、`RM`、`USD`）。只改显示符号，不会换算已有数值。改价会开启新计费周期，之前流量按旧价、之后按新价。管理员可给任意用户充值余额。
-- **访问限制** — 可随时停用设备或账户；对计费用户也可开启「余额 ≤ 0 自动限制」。受限设备保留 WireGuard peer 和现有配置，**不需要重新下发配置**，其他转发流量被丢弃，DNS/HTTP 被引导到提示页。
-- **强制门户提示页** — HTTP/DNS 小服务提供深色主题提示页，按原因显示：
-  - 设备停用：您的设备被停用，请联系管理员。
-  - 账户停用：您的账户被停用，请联系管理员。
-  - 余额不足：余额不足，请先联系管理员充值再使用。
-  - 提示页、管理端和用户端界面均为中英双语，按浏览器 `Accept-Language` 自动切换（也可用 `?lang=en` / `?lang=zh` 手动指定），页面内也有语言切换链接。
-- **可选官方客户端安装包镜像** — `scripts/fetch-downloads.sh` 从 `download.wireguard.com` 下载官方 Windows/Android 安装包。
-- **中英双语一键部署脚本** — `install.sh` 按系统 locale 自动选择中文/英文（`zh*` 选中文，其余英文），也可用 `--lang en|zh` 强制指定。
+- **Xray VLESS + WS + TLS（TCP 443）**：Caddy 终止 TLS，把随机 WebSocket 路径反代到 `127.0.0.1:10000` 的 Xray；只有这个路径走 Xray，其他请求都进管理程序。
+- **每台设备独立凭据**：管理面板里每台设备有自己的 UUID、`vless://` 链接和二维码；设备可以单独停用。
+- **管理面板**：新建/删除设备、分配所属用户、停用/启用设备或账号、加余额、改价格、改域名/货币符号、重启 Xray。
+- **用户门户（`/user`）**：用户用用户名 + 激活码首次激活，自行设置密码和真名；登录后看到名下每台设备的 `vless://` 二维码、链接、`.txt` 下载，客户端下载、余额和改密码。
+- **流量计量与余额**：通过 Xray Stats API 取每台设备的上下行字节，每 10 秒采样。默认 **1.00 元 / 100 MB**（100 × 1024 × 1024 字节）；货币符号默认 **¥**，可在管理页全局设置或 `install.sh --currency` 修改。改价会开启新价格周期（旧流量按旧价、新流量按新价）；余额按 0.000001 元精度扣减。
+- **访问限制**：开启自动限制后，计费用户余额 ≤ 0、账号停用或设备停用时，对应设备会从 Xray 配置中移除，客户端直接连不上；充值、解除停用或关闭自动限制后，下一次刷新/采样会恢复凭据（客户端需要重连）。没有强制门户提示页。
+- **客户端下载**：`scripts/fetch-downloads.sh` 从官方 GitHub 发布下载 v2rayN（Windows/macOS）和 v2rayNG（Android），并校验 2dust 的 PGP 签名。iOS 可以用 Karing、V2Box、Streisand 等免费客户端导入同一个 `vless://` 链接/二维码，也支持 Shadowrocket。
+- **中英双语界面**：按浏览器 `Accept-Language` 自动切换，支持 `?lang=en` / `?lang=zh`；安装脚本支持 `--lang en|zh`。
+- **双语一键安装**：Ubuntu/Debian、Caddy、Xray-core、Python/Flask、systemd 单元和 Xray 配置自动生成。
 
 ### 环境要求
 
-- Ubuntu 22.04/24.04 或 Debian 12，systemd，root/sudo，有公网 IPv4。
+- Ubuntu 22.04/24.04 或 Debian 12，systemd、root/sudo、公网 IPv4。
 - 一个 DNS **A 记录**指向本机的域名。
-- 云防火墙/安全组放行入站 **TCP 80、TCP 443、UDP 51820**（或你选择的 UDP 端口）。
-- Caddy 与 WireGuard 由脚本通过 apt 安装；如果 80/443/8097 已被其他服务占用会冲突。
+- 云防火墙/安全组放行入站 **TCP 80、TCP 443**。
+- 安装脚本会安装 Caddy（如未安装）、unzip、qrencode、python3-flask、python3-gunicorn、curl、gnupg。80/443/8097 端口上的已有服务可能冲突。
 
-### 一键部署
+### 快速安装
 
 ```bash
 git clone https://github.com/duhaoze2007/vpn-control.git
@@ -147,83 +125,65 @@ cd vpn-control
 sudo bash install.sh --domain vpn.example.com
 ```
 
-把 `vpn.example.com` 换成你自己的域名。可选参数：
+可选参数：
 
 ```bash
-sudo bash install.sh --domain vpn.example.com --port 51820 --currency '¥' --lang zh
+sudo bash install.sh --domain vpn.example.com --currency '$' --lang zh
 ```
 
-脚本会：
+安装后：
 
-1. 安装 `wireguard-tools`、`qrencode`、Flask、Gunicorn、iptables-persistent、Caddy 等依赖；
-2. 把程序部署到 `/opt/vpn-admin`，创建 `/etc/vpn-admin` 和 `/etc/wireguard`；
-3. 生成服务端密钥并写入 `/etc/wireguard/wg0.conf`（`10.66.66.1/24`）；
-4. 开启 IPv4 转发，配置 NAT/转发规则；
-5. 配置 Caddy HTTPS 反向代理（自动申请 Let's Encrypt 证书）；
-6. 启用并启动 `wg-quick@wg0`、`vpn-admin`、`vpn-portal` 和 Caddy；
-7. 顺手下载官方 WireGuard 客户端安装包（可选，失败不影响安装）。
+- 管理页：`https://vpn.example.com/`
+- 用户端：`https://vpn.example.com/user`
+- 首次管理员密码：`sudo cat /etc/vpn-admin/initial-password`（或 `sudo vpn-admin-passwd` 重置）。
 
-安装完成后：
+### 客户端
 
-- 管理页：`https://<你的域名>/`
-- 用户端：`https://<你的域名>/user`
-- 首次管理员密码（仅全新安装）：`sudo cat /etc/vpn-admin/initial-password`
-- 重置管理员密码：`sudo vpn-admin-passwd`
+创建用户、创建设备，并把设备分配给用户。用户登录 `/user` 后扫描设备二维码或复制 `vless://` 链接。
 
-DNS 和云防火墙生效可能需要一点时间；DNS 生效后首次签发 TLS 证书通常需要 10–30 秒。
+- **iOS**：Karing、V2Box、Streisand（免费，App Store）或 Shadowrocket（付费）。
+- **Android**：v2rayNG（APK 在用户端提供）。
+- **Windows / macOS**：v2rayN（安装包在用户端提供；macOS 包未签名，首次打开若提示损坏需执行 `xattr -cr /Applications/v2rayN.app`）。
+- iPhone 同时只能开一个 VPN。免费应用不需要绑定支付方式；如果当前 App Store 区搜不到，需要换外区 Apple ID。
 
-### 使用流程
+### 计费与限制
 
-1. 登录管理页。
-2. 在「客户端」里为每台设备创建 WireGuard 客户端，并用「所属用户」下拉把它关联到用户。
-3. 在「用户管理」创建用户名（自动生成 10 位激活码），选择是否计费。把用户名和激活码交给用户。
-4. 用户打开 `/user` 完成首次激活（设置密码 + 填写真名），之后即可看到设备二维码和 `.conf` 下载。
-5. 在「计费」里设置单价（每 100 MB）、给用户加余额；货币符号可在「全局设置」里修改。需要时开启「余额不足自动限制」。要手动限制时在对应表格点「停用设备」或「停用账号」。
-6. 不计费用户（关闭计费）按无限（金色 ∞）处理，不扣款也不因余额受限；但账号/设备停用仍然生效。
+- 流量 = Xray Stats API 每台设备的 `uplink + downlink` 之和，归属到设备 owner。
+- `vpn-admin` 服务（`VPN_ADMIN_SAMPLER=1`）每 10 秒采样一次。Xray 进程重启导致计数清零时按归零处理；重启前后最多损失一个采样周期的流量。
+- 默认单价：1.00 元 / 100 MB；货币符号只影响显示。
+- 开启「自动断开」后，计费用户余额到 0 时名下设备会从 Xray 配置移除；设备/账号停用同样移除。恢复后重新写回，客户端需重连。
+- 管理页显示各价格周期用量与金额；余额扣减为准。
 
-### 计费与限制说明
+### 从 WireGuard 版本升级
 
-- 后台每 10 秒读取 `wg show wg0 dump`，把每个 peer 的字节差记入当前价格周期；对计费用户按 `流量 / 单位字节 × 单价` 以 0.000001 个货币单位精度扣余额。
-- 价格周期存在 `/etc/vpn-admin/usage.json`；改价后旧周期保留原价。
-- 受限设备：iptables `VPN_PORTAL_FILTER` 丢弃该设备源 IP 的转发流量；`VPN_PORTAL_NAT` 把 UDP/TCP 53 重定向到 `10.66.66.1:5354`，把 TCP 80/443 重定向到 `10.66.66.1:8096`。
-- `portal.py`（`vpn-portal.service`）把所有 DNS A 查询回答为 `10.66.66.1`，并返回提示页；除 `/` 外的路径返回 302 到 `http://10.66.66.1/`，用于触发系统强制门户提示。
-- WireGuard peer 不会被移除，所以客户端还能完成握手并拿到提示页，不需要重新下载配置。
-- **HTTPS 限制**：第三方 HTTPS 网站无法显示我们的提示页，只会报 TLS/证书错误；只有 HTTP 请求和门户地址本身能被拦截。系统自动弹窗取决于操作系统，在 VPN 上不保证成功；受限用户可在连接 VPN 时手动打开 `http://10.66.66.1/` 查看提示。
+用新版代码重新运行安装脚本，会：
 
-### 文件与运维
+- 停用并禁用已有的 `wg-quick@wg0`、`vpn-portal`，移除旧 `vpn-portal.service` 和 `portal.py`；
+- 尽力清理旧的 WireGuard / 门户防火墙规则；
+- 保留 `/etc/vpn-admin/users.json` 和 `clients.json`，给每台既有设备补一个 Xray UUID；`/etc/wireguard` 数据留在磁盘但不再使用；
+- 用新的 Xray 站点块覆盖 Caddy 站点文件。
 
-| 路径 | 说明 |
-|---|---|
-| `/opt/vpn-admin/` | 程序（`app.py`、`portal.py`、模板、静态资源、安装包） |
-| `/etc/vpn-admin/config.json` | Endpoint、端口、DNS、AllowedIPs、MTU |
-| `/etc/vpn-admin/clients.json` | 设备（含私钥，仅 root 0600） |
-| `/etc/vpn-admin/users.json` | 用户、密码哈希、激活码、余额、停用标记 |
-| `/etc/vpn-admin/usage.json` | 流量基线、价格周期、用户用量 |
-| `/etc/vpn-admin/auth.json` | 管理员密码哈希 |
-| `/etc/wireguard/wg0.conf` | 生成的 WireGuard 服务端配置 |
-| `/etc/wireguard/clients/*.conf` | 生成的客户端配置 |
+用户旧的 WireGuard 配置会失效，需要重新登录 `/user` 导入新的每设备 `vless://` 配置。回滚前请备份 `/etc/vpn-admin` 和 `/etc/wireguard`。
 
-常用命令：
+### 安全说明
 
-```bash
-sudo wg show
-sudo systemctl status vpn-admin vpn-portal wg-quick@wg0 caddy
-sudo journalctl -u vpn-admin -f
-sudo systemctl restart vpn-admin
-sudo vpn-admin-passwd
-sudo bash scripts/fetch-downloads.sh
+- Xray 入站只监听 `127.0.0.1:10000`，Stats API 只监听 `127.0.0.1:10085`；Caddy 仅把随机 WebSocket 路径暴露给 Xray，同一域名也提供管理页。
+- `/etc/xray/config.json`（640 root:xray）、`/etc/vpn-admin/*`（600 root）、WS path 和 UUID 都是凭据，不要公开。
+- 管理程序通过 systemd（`vpn-admin.service`）以 root 运行，主机应专用于此服务。
+
+### 仓库结构
+
+```
+app.py                  Flask 应用（管理端 + 用户门户、Xray 配置同步、计费采样）
+templates/              中英双语 HTML 模板
+static/                 图标
+xray.service            Xray systemd 单元
+vpn-admin.service       Flask/gunicorn systemd 单元
+scripts/fetch-downloads.sh  下载 v2rayN/v2rayNG 安装包并校验 PGP 签名
+install.sh              Ubuntu/Debian 双语安装脚本
+vpn-admin-passwd        重置管理员密码
 ```
 
-备份时请一起备份 `/etc/vpn-admin/` 和 `/etc/wireguard/`（包含私钥）。不要把这两个目录或其中的内容提交到 Git。
+## License
 
-### 安全提示
-
-- Web 程序以 root 运行（需要操作 WireGuard 和 iptables），只监听 `127.0.0.1:8097`，请只通过 Caddy 的 HTTPS 暴露。
-- 安装后请立即修改首次管理员密码，使用足够长且唯一的密码。
-- 门户 DNS/HTTP 服务只监听 WireGuard 地址 `10.66.66.1`（端口 5354、8096），不要把这两个端口暴露到公网。
-- 及时更新系统和软件包，云防火墙只放行真正需要的端口。
-- 项目按 MIT License 提供，使用前请在自己的环境验证。
-
-### License
-
-MIT — see [LICENSE](LICENSE).
+See [`LICENSE`](LICENSE).

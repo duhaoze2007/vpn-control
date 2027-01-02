@@ -1,0 +1,21 @@
+[Unit]
+Description=Xray VLESS proxy (behind Caddy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=xray
+Group=xray
+ExecStart=/opt/xray/xray run -c /etc/xray/config.json
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65535
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
